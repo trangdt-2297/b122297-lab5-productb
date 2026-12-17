@@ -21,7 +21,7 @@
 | Báo cáo HTML của skill chấm SWP | [reports/sun-estimate-report.html](https://github.com/trangdt-2297/b122297-lab5-productb/blob/main/reports/sun-estimate-report.html) (tải về rồi mở; file tự chứa, không cần mạng) |
 | Biểu đồ burndown Sprint 1 | [reports/burndown-sprint1.png](https://github.com/trangdt-2297/b122297-lab5-productb/blob/main/reports/burndown-sprint1.png) |
 
-Ghi chú mở không đăng nhập: đang kiểm tra.
+Ghi chú: repo, issue, file báo cáo và Project đều **mở được khi không đăng nhập** (kiểm tra ngày 2026-12-17 bằng truy cập không kèm token, đều trả 200; trang Project hiển thị tiêu đề "LAB-5 Product B — Backlog R1.0"). Chưa thử trong cửa sổ ẩn danh của trình duyệt thật; nếu thầy/cô thấy lỗi, nhờ báo để tôi kiểm lại. File HTML cần tải về để xem giao diện, vì GitHub chỉ hiện mã nguồn.
 
 ## 3. Cấu trúc repo
 
