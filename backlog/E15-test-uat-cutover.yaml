@@ -1,0 +1,847 @@
+epic:
+  id: E15
+  title: Kiểm thử hệ thống, UAT, cutover và bàn giao
+  spec_refs:
+  - ADR-0011
+  - ADR-0001
+  - ADR-0002
+  - NFR-PERF-01
+  - NFR-PERF-02
+  - NFR-BCP-01
+  - NFR-AVL-01
+  - NFR-ACC-01
+  - NFR-SEC-01
+  - ACC-FUN-01
+  - ACC-DATE-01
+  - ACC-SCH-01
+  - ACC-TEMP-01
+  - ACC-TRC-01
+  - ACC-NFR-01
+  - ACC-MIG-01
+  - ACC-GO-01
+  - S4-02
+  - S5-01
+  release: R1.0
+  summary: 'Kiểm thử hệ thống theo 8 cổng ACC và các NFR (p95, 80 user, 300.000 dòng xuất + 2,5 triệu
+    reading, RTO 4h/RPO 15 phút, WCAG 2.2 AA, bảo mật), chuẩn bị UAT, rehearsal và cutover theo ADR-0011,
+    đào tạo và tài liệu bàn giao. Không gồm quản lý dự án. Nguồn: các nhóm Kiểm thử và Chuyển giao của
+    LAB-1 cùng NFR trong architecture.md.'
+issues:
+- key: E15-01
+  parent: null
+  title: '[Test] Ma trận cổng ACC × test case × tầng kiểm (từ spec, không chép RFP)'
+  layer: doc
+  role: QA
+  labels:
+  - layer:doc
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - ACC-FUN-01
+  - ACC-DATE-01
+  - ACC-SCH-01
+  - ACC-TEMP-01
+  - ACC-TRC-01
+  - ACC-NFR-01
+  - ACC-MIG-01
+  - ACC-GO-01
+  depends_on: []
+  body: |
+    **Mục tiêu:** Mỗi cổng ACC có danh sách test case nằm ở tầng thấp nhất chứng minh được.
+    **Spec:** ACC-FUN-01, ACC-DATE-01, ACC-SCH-01, ACC-TEMP-01, ACC-TRC-01, ACC-NFR-01, ACC-MIG-01, ACC-GO-01
+    **Ghi chú kỹ thuật:** Nội dung từng ACC-* nằm trong RFP, không có trong LAB-4: xem gaps.
+    **Phụ thuộc:** không có
+  acceptance:
+  - Bảng 8 cổng ACC → test case → tầng (SQL/unit/integration/E2E) → epic sở hữu → issue test
+  - Nội dung tiêu chí từng cổng lấy từ RFP do BrSE cung cấp; bảng chỉ dẫn mã, không chép nguyên văn
+  - Mỗi test case trỏ được tới BL hoặc NFR; ca nào chưa có BL ghi nhận vào gaps
+  - QA và BrSE ký xác nhận bảng trước khi E15-02..E15-07 bắt đầu
+  constraint: none
+- key: E15-02
+  parent: null
+  title: '[Test] Nghiệm thu ACC-FUN-01: luồng, E2E UI và đồng thời'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - ACC-FUN-01
+  - ADR-0001
+  - ADR-0003
+  - FR-OUT-02
+  - FR-REC-05
+  - FR-OUT-04
+  - FT05-04
+  - FT06-02
+  - FR-INV-05
+  - ADR-0007
+  depends_on:
+  - E15-01
+  - E12-25
+  body: "**Mục tiêu:** Chuỗi nghiệp vụ lõi chạy trên một deploy và các guard DB hoạt động.\n**Spec:**\
+    \ ACC-FUN-01, ADR-0001, ADR-0003, FR-OUT-02\n**Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm\
+    \ tổng = các sub-issue.\n**Phụ thuộc:** E15-01, E12-25\n**Gộp thêm (E15-02):** Kịch bản Playwright\
+    \ chạy toàn chuỗi qua giao diện bằng các role thật.  \n**Gộp thêm (E15-02):** Bất biến nằm ở DB chứ\
+    \ không chỉ ở API.  \n"
+  acceptance:
+  - Sub-issue E15-02 và E15-02 hoàn tất
+  - Báo cáo kết quả gắn với cổng ACC-FUN-01
+  - Mọi lỗi phát hiện có issue và được kiểm lại
+  - Kịch bản nhập hàng trong dải sinh lô available; nhập lệch nhiệt sinh lô quarantine + alarm + 逸脱 và
+    không thả được nếu không qua QA
+  - Phân bổ → quét bốc → kiểm trước xuất → 出荷確定 → POD DELIVERED ghi delivery_history và đơn DELIVERED
+  - POD REFUSED/UNDELIVERED không ghi delivery_history
+  - Chạy trên staging bằng tài khoản IdP thử cho từng role (không có tài khoản chung)
+  - 'Kết quả có video/trace; fail thì có log theo correlation_id ; 50 request run_allocation song song
+    cùng SKU: tổng qty_allocated ≤ qty_on_hand ở mọi lô ; Gọi thẳng fn_load_scan với lô hold/quarantine
+    trả LOT_NOT_AVAILABLE ; Hai request cùng Idempotency-Key chỉ tạo một kết quả; cùng khóa khác nội dung
+    trả 409 ; Không có deadlock trong 1.000 vòng chạy hỗn hợp (phân bổ, quét, POD, đảo giao) theo thứ
+    tự khóa của ADR-0003 §2.7'
+  constraint: none
+- key: E15-03
+  parent: null
+  title: '[Test] Nghiệm thu ACC-DATE-01: 日付逆転禁止, 消費期限/賞味期限, cửa sổ 1/3–1/2'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  - constraint:expiry-rules
+  spec_refs:
+  - ACC-DATE-01
+  - BR-DATE-01
+  - BR-EXP-01
+  - BR-EXP-02
+  - BR-DELWIN-01
+  - ADR-0007
+  - ADR-0009
+  depends_on:
+  - E15-01
+  body: |
+    **Mục tiêu:** Các luật hạn dùng và lịch sử giao cho đúng kết quả trên bộ fixture R-06.
+    **Spec:** ACC-DATE-01, BR-DATE-01, BR-EXP-01, BR-EXP-02, BR-DELWIN-01, ADR-0007, ADR-0009
+    **Phụ thuộc:** E15-01
+  acceptance:
+  - 'Đảo dòng giao 09-20 của CUS-003/CHI-002: dòng gốc còn, view hiệu lực không còn, phân bổ sau lấy mốc
+    gần nhất trước đó'
+  - 'CUS-004 chưa từng nhận CHI-002: không mượn lịch sử CUS-003; hạn bằng mốc: qua'
+  - '消費期限 đã tới: loại ở bước 1, ghi USE_BY_BLOCK, không role nào override; 賞味期限 chỉ cảnh báo + xác nhận
+    kèm lý do (BEST_BEFORE_OVERRIDE)'
+  - 'Hợp đồng window_rule NULL: BUSINESS-REVIEW, không mặc định 1/3; ONE_HALF/ONE_THIRD tính đúng theo
+    rule version'
+  - Parity TS ↔ SQL cho engine chạy trên cùng fixture, từng excludedAt/mã lỗi khớp
+  constraint: expiry-rules
+  why_separate: Nhóm luật hạn dùng/lịch sử giao có nhiều nhánh độc lập (hard stop vs cảnh báo, hợp đồng,
+    lịch sử) và là cổng nghiệm thu riêng.
+- key: E15-04
+  parent: null
+  title: '[Test] Nghiệm thu ACC-SCH-01: giờ lái hợp lệ/không khả thi, cổng publish cứng'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  - constraint:driver-hours-2024
+  spec_refs:
+  - ACC-SCH-01
+  - FR-SCH-02
+  - FR-SCH-04
+  - ADR-0008
+  - G6
+  - PERM072
+  depends_on:
+  - E15-01
+  - E14-07
+  body: |
+    **Mục tiêu:** Cổng publish giờ lái đúng trên tuyến hợp lệ và không khả thi của fixture R-06.
+    **Spec:** ACC-SCH-01, FR-SCH-02, FR-SCH-04, ADR-0008, G6, PERM072
+    **Phụ thuộc:** E15-01, E14-07
+  acceptance:
+  - Tuyến không khả thi trong fixture bị đánh dấu vi phạm với khoảng giờ cụ thể; publish trả 422 ROUTE_HAS_VIOLATIONS,
+    không role nào override
+  - Từng luật (拘束 ngày, >14h/tuần, 休息, 連続運転, TB 2 ngày, 2 tuần, 284h/tháng, 3.300h/năm) có ít nhất một
+    ca vi phạm và một ca đạt biên
+  - 'Lũy kế lấy từ driver_work_logs thực tế cộng kế hoạch: ca tuần gần ngưỡng bị chặn đúng'
+  - Publish lần 2 bắt buộc lý do; mỗi route_version lưu driver_rule_version_id và kết quả check
+  - Parity TS ↔ SQL của checker khớp trên toàn bộ fixture
+  constraint: driver-hours-2024
+  why_separate: Giờ lái là luật (改善基準告示) và cổng cứng; cổng ACC-SCH-01 cần bộ test riêng theo từng luật,
+    không gộp vào test E2E chung.
+- key: E15-05
+  parent: null
+  title: '[Test] Nghiệm thu ACC-TEMP-01: import CSV logger, alarm, thiếu reading, SLA'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  - constraint:temp-zones
+  spec_refs:
+  - ACC-TEMP-01
+  - FR-TEMP-01
+  - FR-TEMP-02
+  - FR-TEMP-03
+  - ADR-0010
+  - IF-LOG-01
+  depends_on:
+  - E15-01
+  body: |
+    **Mục tiêu:** Nhiệt độ từ CSV đến alarm và cách ly đúng ngưỡng theo version.
+    **Spec:** ACC-TEMP-01, FR-TEMP-01, FR-TEMP-02, FR-TEMP-03, ADR-0010, IF-LOG-01
+    **Phụ thuộc:** E15-01
+  acceptance:
+  - 'CSV cùng SHA-256 nhập hai lần: lần hai trả LOGGER_FILE_DUPLICATE, số reading không đổi'
+  - CHILLED 5,04°C làm tròn 5,0 trong dải; 5,05°C thành 5,1 ngoài dải (biên bao gồm, làm tròn trước khi
+    so)
+  - Alarm có first/last/peak/duration và rule_version_id đúng bản hiệu lực tại thời điểm đo
+  - 'CSV thiếu 2 mốc 15 phút liên tiếp: cảnh báo thiếu reading; file lỗi cấu trúc bị từ chối cả file kèm
+    số dòng'
+  - Alarm tạo 逸脱 và cách ly lô tại vị trí, gỡ phân bổ ACTIVE; mail nhắc SLA 15 phút được gửi
+  constraint: temp-zones
+  why_separate: Ngưỡng nhiệt 3 dải là chính sách công ty có version; cổng ACC-TEMP-01 cần test biên làm
+    tròn và version riêng.
+- key: E15-06
+  parent: null
+  title: '[Test] Nghiệm thu ACC-TRC-01: truy xuất 3 lane, điểm đứt, dòng đảo, mã bò 10 số'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  - constraint:traceability-legal
+  spec_refs:
+  - ACC-TRC-01
+  - FR-TRC-01
+  - BR-TRACE-01
+  - BR-TRACE-02
+  - G7
+  - G9
+  - SCR039
+  depends_on:
+  - E15-01
+  body: |
+    **Mục tiêu:** Truy xuất đúng theo luật gạo/bò và lane nội bộ.
+    **Spec:** ACC-TRC-01, FR-TRC-01, BR-TRACE-01, BR-TRACE-02, G7, G9, SCR039
+    **Phụ thuộc:** E15-01
+  acceptance:
+  - Truy xuất một lô trả NCC, ảnh, nhiệt nhập, lot_events, allocations, delivery_history (khách) và điểm
+    đứt (thiếu NCC, thiếu chứng từ gạo, mã bò sai)
+  - Dòng giao đã đảo vẫn hiện kèm nhãn để kiểm toán
+  - Mã bò đúng 10 số tìm được; 9 số vào BUSINESS-REVIEW và không bao giờ được đệm 0
+  - Chỉ gạo và bò bắt buộc theo luật; SKU khác dùng lane lô nội bộ theo chính sách (test không ép trường
+    luật)
+  - Chạy bộ fixture BRK-01..BRK-10 của F009, mọi mã trả đúng
+  constraint: traceability-legal
+  why_separate: Truy xuất bắt buộc theo luật chỉ với gạo và bò; cổng riêng để không lẫn với tra cứu thường.
+- key: E15-07
+  parent: null
+  title: '[Test] POD offline ≤8 giờ và kho online-only: ngắt mạng, hết 8 giờ, đồng bộ lại'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  - constraint:offline-pod
+  spec_refs:
+  - NFR-AVL-02
+  - ADR-0005
+  - ACC-NFR-01
+  - FT06-03
+  - K5
+  depends_on:
+  - E15-01
+  - E12-19
+  body: |
+    **Mục tiêu:** Chỉ POD chạy offline, mọi giao dịch kho bắt buộc online.
+    **Spec:** NFR-AVL-02, ADR-0005, ACC-NFR-01, FT06-03, K5
+    **Phụ thuộc:** E15-01, E12-19
+  acceptance:
+  - 'Ngắt mạng trên SCR012 và SCR026: không gửi được giao dịch, báo rõ, không có hàng đợi'
+  - 'Tài xế ghi POD offline: lưu hàng đợi mã hóa; đồng bộ lại tạo đúng một POD (Idempotency-Key), kể cả
+    gửi lặp'
+  - Hàng đợi quá 8 giờ bị khóa và điều phối được báo
+  - Xung đồng bộ vào pod_sync_conflicts và điều phối quyết định được
+  - Chạy bằng Playwright mô phỏng mạng và trên thiết bị tài xế thật được MDM quản lý một lần
+  constraint: offline-pod
+  why_separate: POD là thao tác duy nhất cho phép offline (K5/NFR-AVL-02); cần bộ test riêng cho cả offline
+    và online-only.
+- key: E15-08
+  parent: null
+  title: '[Test] Bộ regression và smoke gắn thẻ, chạy mỗi vòng release'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - ACC-FUN-01
+  depends_on:
+  - E15-02
+  - E12-25
+  body: |
+    **Mục tiêu:** Có thể chạy lại toàn bộ kiểm thử theo từng vòng release.
+    **Spec:** ADR-0011, ACC-FUN-01
+    **Phụ thuộc:** E15-02, E12-25
+  acceptance:
+  - Test gắn thẻ smoke/regression/nightly; CI chạy smoke mỗi PR và regression hằng đêm trên staging
+  - Báo cáo regression theo vòng release liệt kê pass/fail/flaky
+  - Test flaky bị cô lập và có người sửa, không bỏ qua im lặng
+  constraint: none
+- key: E15-09
+  parent: null
+  title: '[Test] Dataset cỡ thật, load test 80 user và hiệu năng truy xuất'
+  layer: test
+  role: BE
+  labels:
+  - layer:test
+  - role:be
+  - epic:E15
+  - release:R1.0
+  - constraint:traceability-legal
+  spec_refs:
+  - NFR-PERF-02
+  - NFR-PERF-01
+  - ADR-0001
+  - ADR-0009
+  - ACC-NFR-01
+  - ADR-0004
+  - ACC-TRC-01
+  - F009-A2
+  depends_on:
+  - E14-22
+  - E14-21
+  - E12-24
+  - E12-23
+  body: "**Mục tiêu:** Có bộ dữ liệu giả cỡ đúng NFR để đo hiệu năng và rehearsal.\n**Spec:** NFR-PERF-02,\
+    \ NFR-PERF-01, ADR-0001, ADR-0009\n**Phụ thuộc:** E14-22, E14-21, E12-24, E12-23\n**Gộp thêm (E15-09):**\
+    \ Số đo p95 thật ở cấu hình 1 khối web + worker.  \n**Gộp thêm (E15-09):** Truy xuất theo lô/SKU/NCC/gạo/bò\
+    \ trả đủ chuỗi trong 60 giây.  \n"
+  acceptance:
+  - Script sinh đúng 300.000 dòng delivery_history và 2,5 triệu temperature_readings (không dùng 259.200)
+    trên schema thật
+  - Phân bố gạo/bò/lane nội bộ, 3 dải nhiệt, khách–SKU hợp lý; không chứa dữ liệu thật
+  - Nạp vào môi trường hiệu năng bằng COPY trong thời gian ghi nhận
+  - Cùng seed cho cùng dữ liệu (tái lập)
+  - Kịch bản hỗn hợp theo vai trò (kho, điều phối, QA) chạy 80 user ảo ≥30 phút trên dataset E15-09
+  - p95 đọc ≤2 giây và ghi ≤3 giây, kể cả lúc worker đang nạp CSV logger lớn
+  - Báo cáo bottleneck (truy vấn chậm, khóa) và danh sách tuning; chạy lại sau tuning
+  - Không có lỗi 5xx và kết nối DB không cạn ; 5 truy vấn truy xuất tiêu biểu (lô, SKU, NCC, xuất xứ gạo,
+    mã bò) trên dataset E15-09, đo thời gian từng truy vấn ; Mỗi truy vấn ≤60 giây trên read replica;
+    EXPLAIN dùng index theo E14-21 ; Tải truy xuất song song 5 người không làm p95 màn thường vượt ngưỡng
+  constraint: traceability-legal
+- key: E15-10
+  parent: null
+  title: '[Test] Bảo mật: SBOM, test phân quyền tự động và DAST'
+  layer: test
+  role: INFRA
+  labels:
+  - layer:test
+  - role:infra
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - NFR-SEC-03
+  - NFR-SEC-01
+  - ACC-NFR-01
+  - PERM130
+  - PERM131
+  - PERM132
+  - NFR-SEC-02
+  - ADR-0004
+  depends_on:
+  - E12-25
+  - E12-03
+  - E14-27
+  - E12-10
+  - E12-02
+  body: "**Mục tiêu:** Biết phụ thuộc nào có lỗ hổng và có quy trình xử lý.\n**Spec:** NFR-SEC-03, NFR-SEC-01,\
+    \ ACC-NFR-01\n**Phụ thuộc:** E12-25, E12-03, E14-27, E12-10, E12-02\n**Gộp thêm (E15-10):** Chứng\
+    \ minh phân quyền ở cả hai lớp đúng ma trận.  \n**Gộp thêm (E15-10):** Có kết quả quét động và kiểm\
+    \ tay các lỗi phổ biến.  \n"
+  acceptance:
+  - SBOM (CycloneDX) sinh trong CI cho mỗi build
+  - 'Quét phụ thuộc và image: không còn lỗ hổng mức critical/high chưa có xử lý hoặc chấp nhận có ghi
+    nhận'
+  - Quét secret trong repo và image không phát hiện gì
+  - Báo cáo lưu theo release
+  - 'Mỗi PERM R1.0 × mỗi role: kết quả mong đợi (cho/chặn) sinh từ ma trận và chạy qua API; lệch thì fail'
+  - 'Tài xế A đọc tuyến/POD tài xế B qua API và SQL: rỗng/403'
+  - 'it_admin ghi bảng nghiệp vụ: bị chặn ở RLS; phiên thiếu MFA làm thao tác đặc quyền: MFA_REQUIRED'
+  - Quét log staging không có token/chữ ký/ảnh POD ; Quét DAST (ZAP baseline + authenticated) trên staging
+    với tài khoản thử nhiều role ; Kiểm tay IDOR, CSRF, session fixation, header bảo mật, rate limit đăng
+    nhập ; Mọi phát hiện critical/high được sửa hoặc có quyết định chấp nhận bằng văn bản; chạy lại xác
+    nhận
+  constraint: none
+- key: E15-11
+  parent: null
+  title: '[Test] Diễn tập restore: RDS PITR về T-15 phút, đo RTO ≤4h và RPO ≤15 phút'
+  layer: test
+  role: INFRA
+  labels:
+  - layer:test
+  - role:infra
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - NFR-BCP-01
+  - ADR-0002
+  - ACC-NFR-01
+  - ACC-GO-01
+  depends_on:
+  - E12-23
+  - E12-25
+  body: |
+    **Mục tiêu:** Có số đo khôi phục thật và runbook đã thử.
+    **Spec:** NFR-BCP-01, ADR-0002, ACC-NFR-01, ACC-GO-01
+    **Phụ thuộc:** E12-23, E12-25
+  acceptance:
+  - Khôi phục RDS về T-15 phút trên staging; đo thời gian tới khi app dùng được ≤4 giờ
+  - Dữ liệu mất khi so mốc sự cố ≤15 phút (kiểm bằng bản ghi mốc)
+  - Restore S3 qua versioning được thử với một nhóm file
+  - Kết quả và lệch so mục tiêu ghi vào báo cáo; lịch diễn tập theo quý được đặt
+  constraint: none
+- key: E15-12
+  parent: null
+  title: '[Test] Diễn tập observability/failover và báo cáo availability'
+  layer: mixed
+  role: INFRA
+  labels:
+  - layer:mixed
+  - role:infra
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - NFR-OPS-01
+  - NFR-AVL-01
+  - ADR-0001
+  - ADR-0002
+  - ACC-NFR-01
+  - S4-02
+  depends_on:
+  - E12-11
+  - E12-15
+  - E12-24
+  body: "**Mục tiêu:** Sự cố giả lập được phát hiện đúng và xử lý theo runbook.\n**Spec:** NFR-OPS-01,\
+    \ NFR-AVL-01, ADR-0001, ADR-0002\n**Phụ thuộc:** E12-11, E12-15, E12-24\n**Gộp thêm (E15-12):** Số\
+    \ đo availability thực tế trong thời gian UAT và hypercare.  \n"
+  acceptance:
+  - 'Giả lập: dừng task web, failover Multi-AZ RDS, tắt mail relay, job ERP FAILED: mỗi cái sinh alarm
+    trong thời gian mục tiêu và mở được runbook tương ứng'
+  - Truy một thao tác bằng correlation_id thấy cả log và audit_log
+  - Ứng dụng vẫn phục vụ ≥1 task khi một task dừng (≥2 task ở 2 AZ)
+  - Trích metric availability từ synthetic check (E12-15) theo tuần
+  - Giải thích mọi khoảng không khả dụng (nguyên nhân, nằm ngoài/ trong khung)
+  - Báo cáo cuối UAT nêu kết quả so 99,5%
+  constraint: none
+- key: E15-13
+  parent: null
+  title: '[Test] WCAG 2.2 AA và bản địa hóa JA/JST'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - NFR-ACC-01
+  - FT12-06
+  - ACC-NFR-01
+  - NFR-LOC-01
+  depends_on:
+  - E12-20
+  - E12-25
+  - E12-18
+  - E11-10
+  body: "**Mục tiêu:** Màn R1.0 đạt AA hoặc có danh sách sửa.\n**Spec:** NFR-ACC-01, FT12-06, ACC-NFR-01\n\
+    **Phụ thuộc:** E12-20, E12-25, E12-18, E11-10\n**Gộp thêm (E15-13):** Người dùng chỉ thấy tiếng Nhật\
+    \ và giờ JST nhất quán.  \n"
+  acceptance:
+  - Quét axe tự động trên toàn bộ màn R1.0 (≈36 mã SCR); không còn lỗi critical/serious
+  - Kiểm tay bàn phím và trình đọc màn hình (NVDA, tiếng Nhật) trên ≥4 màn đại diện (SCR012, SCR022, SCR028,
+    SCR032)
+  - Target ≥24px (PC), ≥44px (handheld); trạng thái không chỉ bằng màu; kiểm đo thực tế
+  - Danh sách lỗi có mức độ và được sửa/đóng trước cổng Go
+  - 'Quét mọi màn R1.0: không còn chuỗi tiếng Anh ngoài danh sách cho phép; thông điệp lỗi có bản JA'
+  - API trả timestamp ISO 8601 có offset; UI hiển thị JST; ngày nghiệp vụ là date JST
+  - Ca biên quanh nửa đêm JST/UTC cho đúng ngày
+  - Email và PDF tiếng Nhật hiển thị đúng ký tự
+  constraint: none
+- key: E15-14
+  parent: null
+  title: '[UAT] Kịch bản UAT theo role và tiêu chí vào/ra'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - ACC-FUN-01
+  - ACC-GO-01
+  - S4-02
+  depends_on:
+  - E15-01
+  body: |
+    **Mục tiêu:** Người dùng chính chạy được UAT bằng kịch bản rõ ràng.
+    **Spec:** ACC-FUN-01, ACC-GO-01, S4-02
+    **Phụ thuộc:** E15-01
+  acceptance:
+  - Kịch bản theo 11 role gắn với các cổng ACC và luồng nghiệp vụ, viết tiếng Nhật
+  - Tiêu chí vào UAT (build ổn, dữ liệu che sẵn sàng) và ra UAT (không còn Sev1/Sev2 mở) viết rõ
+  - Phân loại mức độ lỗi (Sev1–Sev4) thống nhất với Khách hàng A trước khi bắt đầu
+  - Người dùng đại diện từng role xác nhận đọc hiểu kịch bản
+  constraint: none
+- key: E15-15
+  parent: null
+  title: '[Handover] Tài liệu đào tạo JA nhóm kho, điều phối/tài xế, QA/duyệt'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - OPS-TRN-01
+  - FT12-06
+  - SCR012
+  - SCR013
+  - SCR016
+  - SCR026
+  - SCR038
+  - SCR021
+  - SCR022
+  - SCR028
+  - SCR029
+  - SCR031
+  - SCR032
+  - SCR033
+  depends_on:
+  - E15-14
+  body: |
+    **Mục tiêu:** Mỗi nhóm role có tài liệu thao tác tiếng Nhật.
+    **Spec:** OPS-TRN-01, FT12-06
+    **Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm tổng = các sub-issue.
+    **Phụ thuộc:** E15-14
+    **Gộp thêm (E15-15):** Người dùng nhóm kho (倉庫作業者, 倉庫責任者) làm được việc hằng ngày theo tài liệu.  Màn theo nhóm: SCR012, SCR013, SCR016, SCR026, SCR038.
+    **Gộp thêm (E15-15):** Người dùng nhóm điều phối và tài xế (配車担当, ドライバー) làm được việc hằng ngày theo tài liệu.  Màn theo nhóm: SCR021, SCR022, SCR028, SCR029, SCR031, SCR032, SCR033.
+  acceptance:
+  - Các sub-issue E15-15..E15-16 hoàn tất
+  - Tài liệu dùng ảnh chụp từ môi trường dữ liệu che, không có dữ liệu thật
+  - Bản sửa theo phản hồi UAT được cập nhật trước go-live
+  - Mỗi màn thuộc nhóm có hướng dẫn từng bước, lỗi thường gặp và mã lỗi → cách xử lý
+  - Có mục "việc không làm được và ai làm" theo permissions (ví dụ người duyệt khác người lập)
+  - Một người dùng đại diện làm thử theo tài liệu và hoàn thành kịch bản mà không hỏi thêm
+  - Chuỗi tiếng Nhật được người bản ngữ hoặc BrSE rà soát
+  constraint: none
+- key: E15-16
+  parent: E15-15
+  title: '[Handover] Tài liệu đào tạo JA nhóm CS/master, quản trị/kiểm toán'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - OPS-TRN-01
+  - SCR018
+  - SCR035
+  - SCR036
+  - SCR037
+  - SCR039
+  - SCR040
+  - SCR009
+  - SCR003
+  - SCR004
+  - SCR010
+  - SCR023
+  - SCR024
+  - SCR044
+  - SCR045
+  - SCR046
+  - SCR047
+  - SCR048
+  - SCR002
+  depends_on:
+  - E15-14
+  body: |
+    **Mục tiêu:** Người dùng nhóm QA và người duyệt (品質管理, 承認者) làm được việc hằng ngày theo tài liệu.
+    **Spec:** OPS-TRN-01, SCR018, SCR035, SCR036, SCR037, SCR039, SCR040, SCR009
+    **Ghi chú kỹ thuật:** Màn theo nhóm: SCR018, SCR035, SCR036, SCR037, SCR039, SCR040, SCR009.
+    **Phụ thuộc:** E15-14
+    **Gộp thêm (E15-16):** Người dùng nhóm CS và master (営業事務, マスター管理者) làm được việc hằng ngày theo tài liệu.  Màn theo nhóm: SCR003, SCR004, SCR010, SCR023, SCR024.
+    **Gộp thêm (E15-16):** Người dùng nhóm quản trị, kiểm toán, quản lý (システム管理者, 監査担当, 管理者) làm được việc hằng ngày theo tài liệu.  Màn theo nhóm: SCR044, SCR045, SCR046, SCR047, SCR048, SCR002.
+  acceptance:
+  - Mỗi màn thuộc nhóm có hướng dẫn từng bước, lỗi thường gặp và mã lỗi → cách xử lý
+  - Có mục "việc không làm được và ai làm" theo permissions (ví dụ người duyệt khác người lập)
+  - Một người dùng đại diện làm thử theo tài liệu và hoàn thành kịch bản mà không hỏi thêm
+  - Chuỗi tiếng Nhật được người bản ngữ hoặc BrSE rà soát
+  constraint: none
+- key: E15-17
+  parent: null
+  title: '[Handover] Sandbox đào tạo và tổ chức đào tạo theo role'
+  layer: mixed
+  role: INFRA
+  labels:
+  - layer:mixed
+  - role:infra
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - OPS-TRN-01
+  - ADR-0002
+  - A21
+  depends_on:
+  - E12-25
+  - E15-15
+  - E15-16
+  body: "**Mục tiêu:** Môi trường đào tạo dùng dữ liệu giả/che, không có dữ liệu thật.\n**Spec:** OPS-TRN-01,\
+    \ ADR-0002, A21\n**Phụ thuộc:** E12-25, E15-15, E15-16\n**Gộp thêm (E15-17):** Người dùng chính được\
+    \ đào tạo trước UAT và go-live.  \n"
+  acceptance:
+  - 'Công cụ che (masking) tạo dữ liệu từ nguồn staging/prod-like: mã khách, tên, mã lô vẫn giữ quan hệ
+    nhưng không lộ thông tin thật'
+  - Môi trường tạo lại được trong ≤1 giờ để đặt lại sau mỗi buổi đào tạo
+  - 'Kiểm tra tự động: không có chuỗi khớp dữ liệu thật trong sandbox'
+  - Tài khoản đào tạo dùng IdP thử, không dùng tài khoản thật
+  - Mỗi nhóm role có ít nhất một buổi đào tạo trên sandbox và danh sách người dự [INFERRED]
+  - Mỗi người dự hoàn thành kịch bản thực hành của nhóm mình
+  - Buổi đào tạo lại sau UAT cho các thay đổi; ghi nhận lỗi tài liệu để sửa
+  constraint: none
+- key: E15-18
+  parent: null
+  title: '[Cutover] Kế hoạch cutover và rehearsal 1, 2'
+  layer: mixed
+  role: BRSE
+  labels:
+  - layer:mixed
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - S4-02
+  - ACC-GO-01
+  - ADR-0011
+  - NFR-AVL-01
+  - ACC-MIG-01
+  - NFR-BCP-01
+  depends_on:
+  - E14-30
+  - E13-14
+  - E13-16
+  - E15-11
+  body: "**Mục tiêu:** Có kế hoạch từng bước, mốc thời gian và điều kiện quay lại.\n**Spec:** S4-02, ACC-GO-01,\
+    \ ADR-0011, NFR-AVL-01\n**Phụ thuộc:** E14-30, E13-14, E13-16, E15-11\n**Gộp thêm (E15-18):** Lần\
+    \ chạy thử đầu cho số đo thật và danh sách việc cần sửa.  \n**Gộp thêm (E15-18):** Lần chạy thử cuối\
+    \ chứng minh lần chạy thật làm được trong 4 giờ.  \n"
+  acceptance:
+  - 'Kịch bản theo mốc: 凍結 hệ thống cũ, chạy chuỗi schema, nạp, đối soát, RP1, スモークテスト, Go/No-Go; mỗi
+    bước có người phụ trách và thời lượng đo từ rehearsal'
+  - 'Cây quyết định No-Go: Sev1/Sev2 mở, lệch tồn >0,1%, trace/POD không đủ → hệ thống cũ làm nguồn ghi,
+    DB mới khôi phục RP0'
+  - Tổng thời gian chuỗi + nạp + đối soát + khôi phục nằm trong 4 giờ và có dự phòng; nằm ngoài khung
+    dịch vụ 05:00–23:00 JST khi có thể
+  - Danh sách 6 vai trò ký Go/No-Go xác định (không ghi tên người trong repo công khai)
+  - Chạy toàn chuỗi bằng bộ chạy E13-14 trên dữ liệu thật đã che theo thỏa thuận hoặc dữ liệu cỡ thật
+    giả lập
+  - Báo cáo thời gian từng bước và tổng; so với 4 giờ
+  - Đối soát đạt (nguồn = chấp nhận + loại + trùng), review_open_count = 0, lệch tồn trong ngưỡng
+  - Danh sách lỗi/việc phát hiện có chủ và hạn trước rehearsal 2; nếu tổng >4 giờ có đề xuất tách dữ liệu
+    lớn ; Chạy cùng schema tag sẽ dùng cho 最終ロード; đổi migration sau lần này thì phải chạy lại hoặc Go/No-Go
+    ghi nhận rủi ro ; Tổng thời gian chuỗi + nạp + đối soát + khôi phục RP0 ≤4 giờ ; Các lỗi rehearsal
+    1 đã sửa và kiểm lại ; Kết quả được đưa vào bằng chứng Go/No-Go (E15-19)
+  constraint: none
+- key: E15-19
+  parent: null
+  title: '[Cutover] Smoke tự động và checklist Go/No-Go'
+  layer: mixed
+  role: QA
+  labels:
+  - layer:mixed
+  - role:qa
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - S4-02
+  - ACC-GO-01
+  - ACC-FUN-01
+  - ACC-MIG-01
+  - NFR-BCP-01
+  - ACC-NFR-01
+  depends_on:
+  - E15-02
+  - E12-25
+  - E15-18
+  - E15-09
+  - E15-11
+  - E15-13
+  body: "**Mục tiêu:** Kiểm nhanh hệ thống sống đúng trước khi mở cho người dùng.\n**Spec:** S4-02, ACC-GO-01,\
+    \ ACC-FUN-01\n**Phụ thuộc:** E15-02, E12-25, E15-18, E15-09, E15-11, E15-13\n**Gộp thêm (E15-19):**\
+    \ Quyết định Go/No-Go dựa trên bằng chứng đo được.  \n"
+  acceptance:
+  - '≥10 kiểm tra tự động: đăng nhập từng nhóm role, tra cứu một lô đã migrate, chạy phân bổ thử, truy
+    xuất một lô, job SFTP/mail/bản đồ kết nối được, đọc audit_log'
+  - Chạy ≤30 phút và cho kết quả pass/fail rõ ràng; không ghi dữ liệu nghiệp vụ thật (dữ liệu thử có thể
+    dọn)
+  - Chạy được ở rehearsal và ở lần chạy thật
+  - 'Checklist có ngưỡng: Sev1/Sev2 mở = 0, lệch tồn ≤0,1%, trace/POD đủ, đối soát migration khớp, kết
+    quả ACC-* và NFR (E15-09..E15-13), RTO/RPO diễn tập đạt'
+  - Mỗi dòng trỏ tới báo cáo bằng chứng cụ thể
+  - Mẫu biên bản Go/No-Go có chỗ cho các bên ký (không ghi tên người trong repo công khai)
+  - Kết quả rehearsal 2 và smoke đính kèm
+  constraint: none
+- key: E15-20
+  parent: null
+  title: '[Cutover] Thực hiện 最終ロード, RP1, smoke và quyết định'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - role:be
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - S4-02
+  - ACC-GO-01
+  - ADR-0011
+  - ACC-MIG-01
+  depends_on:
+  - E15-19
+  - E15-18
+  body: |
+    **Mục tiêu:** Chuyển hệ thống đúng kịch bản.
+    **Spec:** S4-02, ACC-GO-01, ADR-0011, ACC-MIG-01
+    **Phụ thuộc:** E15-19, E15-18
+  acceptance:
+  - 最終ロード chạy theo kịch bản E15-18; RP1 snapshot tạo sau đối soát đạt
+  - スモークテスト E15-19 đạt trước khi mở cho người dùng
+  - Quyết định Go hoặc No-Go ghi vào biên bản; No-Go thì khôi phục RP0 và hệ thống cũ làm nguồn ghi
+  - Thời gian thực tế từng bước được ghi lại
+  constraint: none
+- key: E15-21
+  parent: null
+  title: '[Handover] Bộ hypercare: dashboard theo dõi, kênh báo lỗi, SLA phản hồi, tiêu chí ra'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - role:be
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - OPS-SUP-01
+  - NFR-OPS-01
+  - NFR-AVL-01
+  depends_on:
+  - E12-11
+  - E12-25
+  - E15-19
+  body: |
+    **Mục tiêu:** Bốn tuần đầu sau go-live có công cụ theo dõi và quy trình xử lý lỗi.
+    **Spec:** OPS-SUP-01, NFR-OPS-01, NFR-AVL-01
+    **Phụ thuộc:** E12-11, E12-25, E15-19
+  acceptance:
+  - Dashboard theo dõi lỗi, job FAILED, alarm SLA quá hạn, p95, availability theo ngày
+  - Quy trình báo lỗi và phân loại Sev1–Sev4 với thời gian phản hồi mục tiêu thống nhất với Khách hàng
+    A
+  - Bản vá nóng dùng pipeline thường kèm rollback; có checklist triển khai trong hypercare
+  - Tiêu chí kết thúc hypercare (không Sev1/Sev2 mở, KPI ổn định) được thống nhất
+  constraint: none
+- key: E15-22
+  parent: null
+  title: '[Handover] Tài liệu bàn giao và thiết kế as-built'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - S5-01
+  - ADR-0001
+  - ADR-0002
+  - ADR-0011
+  depends_on:
+  - E15-20
+  body: "**Mục tiêu:** Bàn giao đủ thiết kế as-built, hướng dẫn vận hành và runbook.\n**Spec:** S5-01\n\
+    **Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm tổng = các sub-issue.\n**Phụ thuộc:** E15-20\n\
+    **Gộp thêm (E15-22):** Tài liệu khớp với hệ thống thật.  \n"
+  acceptance:
+  - Các sub-issue E15-22..E15-23 hoàn tất
+  - Khách hàng A xác nhận đã nhận đủ gói
+  - Tài liệu bàn giao không chứa thông tin bí mật hay URL môi trường
+  - Mọi chỗ code lệch spec trong quá trình build đã được ghi vào PREMISE/ADR/spec tương ứng
+  - README IaC mô tả cách dựng môi trường từ trống, biến và việc khách phải làm
+  - ERD/data-dictionary khớp schema thật (đối chiếu với dump schema cuối)
+  - Không có URL môi trường, key, thông tin nhạy cảm trong tài liệu bàn giao công khai
+  constraint: none
+- key: E15-23
+  parent: E15-22
+  title: '[Handover] Hướng dẫn vận hành it_admin và chỉ mục runbook'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E15
+  - release:R1.0
+  spec_refs:
+  - S5-01
+  - PERM110
+  - PERM111
+  - PERM113
+  - PERM120
+  - NFR-BCP-01
+  - ADR-0011
+  - ADR-0002
+  depends_on:
+  - E12-15
+  - E15-20
+  - E15-11
+  - E15-12
+  body: "**Mục tiêu:** it_admin vận hành hằng ngày được.\n**Spec:** S5-01, PERM110, PERM111, PERM113,\
+    \ PERM120\n**Phụ thuộc:** E12-15, E15-20, E15-11, E15-12\n**Gộp thêm (E15-23):** Người trực tìm và\
+    \ làm theo được các runbook quan trọng.  \n"
+  acceptance:
+  - 'Có hướng dẫn: quản lý user/role, chạy lại job, xem audit log, legal hold/purge, xoay secret, deploy/rollback,
+    xử lý job ERP lỗi'
+  - Mỗi quy trình có bước, điều kiện và rủi ro; người ngoài đội làm thử 3 quy trình thành công
+  - Giải thích rõ giới hạn quyền (it_admin không ghi dữ liệu nghiệp vụ)
+  - Runbook restore PITR/S3, rollback snapshot RP0/RP1, mất AZ, job lỗi liên tục, rò secret, đã được thử
+    ít nhất một lần
+  - Mỗi runbook có người sở hữu vai trò, thời lượng mục tiêu và liên kết alarm
+  - Chỉ mục một trang liệt kê và cập nhật theo kết quả E15-11, E15-12
+  constraint: none
+unmapped:
+- spec: 'Hỗ trợ UAT 6 tuần: sửa lỗi và giải đáp (LAB-1 15.7)'
+  reason: Hoạt động theo lỗi phát sinh, không chia trước thành issue; lỗi UAT tạo issue riêng khi có
+- spec: 'Hypercare 4 tuần: sửa lỗi theo ngày (LAB-1 16.4)'
+  reason: Chỉ chuẩn bị công cụ ở E15-21; lỗi phát sinh tạo issue riêng
+- spec: Quản lý dự án và giao tiếp (LAB-1 nhóm 17)
+  reason: 'Ngoài phạm vi: brief yêu cầu không phủ quản lý dự án'
+- spec: Kiểm thử các feature R1.1
+  reason: R1.1 (PREMISE §1)
+- spec: BL/Action Index
+  reason: E15 không có spec riêng; tiêu chí lấy từ ADR, NFR và các cổng ACC

@@ -1,0 +1,737 @@
+epic:
+  id: E05
+  title: F005 Bốc xếp & xuất hàng (kiểm bốc 2 bước, 出荷確定, 積込取消 trên máy cầm tay)
+  spec_refs:
+  - F005
+  - SCR026
+  - ADR-0003
+  - ADR-0005
+  - ADR-0007
+  release: R1.0
+  summary: 'Đơn vị làm việc là 出荷便 sinh ra khi F007 publish tuyến. Bước 1 quét lô/SKU/số lượng so với
+    phân bổ (gom mọi lý do chặn), bước 2 kiểm nhiệt xe/hàng + seal (ngoài dải mở 逸脱 F008), bước 3 倉庫責任者
+    出荷確定 trừ tồn. Online-only (K5). Phụ thuộc: E04 (phân bổ, fn_date_reversal_basis), E03 (lô, lot_events),
+    E07 (publish → fn_sync_shipment_from_route_version), E08 (raise_deviation), E12, E14 (shipments, loading_checks
+    GAP-045/046).'
+issues:
+- key: E05-01
+  parent: null
+  title: '[F005] fn_sync_shipment_from_route_version: tạo/cập nhật 出荷便 khi publish tuyến'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  spec_refs:
+  - F005-A07
+  - BL090
+  - SM-F005-01
+  - ADR-0003
+  - GAP-045
+  - table:shipments
+  - table:allocations
+  depends_on: []
+  body: |
+    **Mục tiêu:** F007 gọi hàm này trong giao dịch publish_route để sinh một 出荷便 cho mỗi route × xe × ngày và gắn allocations.shipment_id cho phân bổ ACTIVE của dòng đơn có trong tuyến.
+    **Phạm vi:** Nếu 出荷便 đã ở LOADING trở đi mà tuyến mới bỏ/thêm dòng hoặc đổi xe thì từ chối publish với SHIPMENT_IN_PROGRESS (積込中の出荷便があるため公開できません) [INFERRED, cần F007 xác nhận]. OPEN → CANCELLED khi F007 hủy tuyến.
+    **Spec:** A7, BL090.
+    **Ghi chú kỹ thuật:** chạy dưới khóa publish_route (advisory DRIVER → routes) rồi shipments → allocations theo id; KHÔNG khóa order_lines/lots (ADR-0003 §2.7); row_version+1; unique (route_id, ship_date).
+    **Phụ thuộc:** E07 (publish_route), E14 (bảng shipments).
+  acceptance:
+  - Publish tuyến mới tạo shipment OPEN với vehicle_temp_band snapshot và allocations.shipment_id đúng
+  - Publish lại tuyến khi shipment còn OPEN cập nhật shipment, row_version tăng
+  - Publish lại khi shipment đã LOADING+ và thay đổi dòng/xe bị từ chối SHIPMENT_IN_PROGRESS
+  - Hủy tuyến chuyển shipment OPEN → CANCELLED
+  - Test thứ tự khóa không deadlock với fn_load_scan
+  constraint: none
+- key: E05-02
+  parent: null
+  title: '[F005] API tìm 出荷便 theo xe và chi tiết 出荷便'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F005-A01
+  - BL090
+  - BL091
+  - FR-F005-101
+  - SCR026
+  - table:shipments
+  - F005-A02
+  - FR-F005-201
+  - FR-F005-203
+  - FR-F005-204
+  - table:loading_checks
+  depends_on:
+  - E05-01
+  body: |
+    **Mục tiêu:** Quét mã xe trả danh sách 出荷便 của route version đã publish hiện hành, không CANCELLED.
+    **Phạm vi:** date mặc định hôm nay JST; vehicle_code 1–20 ký tự, trim + upper-case; không có trong master → 404 VEHICLE_NOT_FOUND (車両が見つかりません); rỗng trả items: [].
+    **Spec:** A1; item {shipment_id, shipment_no SH-YYYYMMDD-NN, route_no, vehicle_code, vehicle_temp_band, driver_name, status, line_total, line_loaded}.
+    **Ghi chú kỹ thuật:** đọc-only; dispatcher/qa/auditor đọc từ PC.
+    **Phụ thuộc:** E05-01.
+    **Gộp thêm (E05-02):** Trả shipment (status, row_version, temp_rule version + dải, latest_pre_check, precheck_valid_until), lines (phân bổ cần bốc, load_status, bb_ack_status), 5 recent_checks và actions. Kỹ thuật: TEMP rule đọc từ F001 hiệu lực tại now; chỉ đọc.
+  acceptance:
+  - Xe không có trong master trả 404 VEHICLE_NOT_FOUND
+  - 'Xe hợp lệ không có tuyến hôm nay trả 200 items: []'
+  - Chỉ shipment của route version hiện hành và status <> CANCELLED
+  - Chuỗi nhập có khoảng trắng/chữ thường vẫn khớp (trim + upper-case)
+  - Response có đủ shipment, lines, recent_checks, actions theo mẫu A2
+  - can_dispatch=false khi precheck hết hạn hoặc vai trò không phải warehouse_lead
+  - load_status của từng dòng phản ánh allocations (NOT_LOADED/LOADED/確認待ち BB)
+  - Shipment không tồn tại trả 404 SHIPMENT_NOT_FOUND
+  constraint: none
+- key: E05-03
+  parent: null
+  title: '[F005] fn_load_scan: khung giao dịch, ghi loading_checks, PASS và API load-scans'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F005-A03
+  - BL099
+  - BL107
+  - BL108
+  - SM-F005-01
+  - SM-F004-01
+  - ADR-0003
+  - table:loading_checks
+  - table:allocations
+  - table:order_lines
+  - table:shipments
+  - FR-F005-001
+  - FR-F005-401
+  - US009
+  - ALG-F005-01
+  - BL091
+  - BL092
+  - BL093
+  - BL094
+  - BL095
+  - BL096
+  - BL097
+  - BL098
+  - BL109
+  depends_on: []
+  body: |
+    **Mục tiêu:** Khung hàm: khóa đúng thứ tự, kiểm trạng thái shipment, luôn INSERT loading_checks(LOAD_SCAN), PASS thì cập nhật allocations/order_lines/shipments/lot_events.
+    **Phạm vi:** shipment_row_version cũ → 409 SHIPMENT_STALE; status ∉ {OPEN, LOADING, LOADED} → 409 SHIPMENT_NOT_LOADABLE; quét lại lô đã bốc → 409 ALREADY_LOADED; không tìm thấy phân bổ ở bước (1) thì bỏ advisory nhưng vẫn khóa (3)(4) để ghi BLOCKED. Response 201 cho cả PASS và BLOCKED.
+    **Spec:** BL099 (ghi mọi lần kiểm, append-only), BL107 (idempotency, online-only), BL108 (trạng thái dòng đơn: ALLOCATED → LOADED khi phân bổ cuối đạt; shipment OPEN → LOADING → LOADED).
+    **Ghi chú kỹ thuật:** đọc lại và kiểm phân bổ vẫn khớp sau khi khóa (khác → xử lý như không tìm thấy); trim + upper-case lot/sku; lot_events(LOADED) qua fn_lot_event_append.
+    **Phụ thuộc:** E14 (loading_checks.allocation_id nullable, shipments, GAP-046).
+    **Gộp thêm (E05-03):** Endpoint cho warehouse_operator/lead gọi fn_load_scan, trả 201 {check_id, check_no LC-nnnnnn, result, reasons[{code, message_ja}], allocation_id, shipment_status, line_loaded, line_total}. Kỹ thuật: log không chứa dữ liệu thừa; correlation_id.
+    **Nhóm (E05-03):** Nhóm các sub-issue E05-03…E05-05 tạo nên fn_load_scan: mỗi lần quét ghi một loading_checks (PASS hoặc BLOCKED, liệt kê TẤT CẢ lý do cùng lúc), PASS thì phân bổ → LOADED.
+  acceptance:
+  - Gửi 2 lần cùng Idempotency-Key tạo đúng 1 bản ghi loading_checks (SC-006)
+  - 'PASS: allocations LOADED, loaded_check_id gán, lot_events LOADED, shipment LOADING hoặc LOADED, row_version+1;
+    order_lines chỉ LOADED khi mọi phân bổ không hủy đã LOADED, ngược lại giữ ALLOCATED'
+  - BLOCKED không đổi trạng thái nào khác ngoài việc thêm loading_checks
+  - 'SHIPMENT_STALE / SHIPMENT_NOT_LOADABLE / ALREADY_LOADED trả đúng mã + message JA, không ghi lần kiểm;
+    hai HT quét cùng lô: lần sau nhận ALREADY_LOADED'
+  - 'API: PASS và BLOCKED đều trả 201 với reasons[{code, message_ja}], check_no LC-nnnnnn'
+  - Shipment không tồn tại trả 404 SHIPMENT_NOT_FOUND
+  - dispatcher/qa/auditor gọi API nhận 403
+  constraint: none
+- key: E05-04
+  parent: null
+  title: '[F005] Kiểm khớp lô/SKU/số lượng và nhập tay (MANUAL) khi quét'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  spec_refs:
+  - F005-A03
+  - BL092
+  - BL093
+  - BL094
+  - FR-F005-001
+  - FR-F005-202
+  - BL098
+  - MSG-026-13
+  depends_on:
+  - E05-03
+  body: |
+    **Mục tiêu:** Lô quét không thuộc phân bổ ACTIVE của 出荷便 → LOT_MISMATCH (allocation_id null); SKU quét ≠ SKU lô → SKU_MISMATCH; qty ≠ allocations.qty → QTY_MISMATCH (không bốc một phần).
+    **Phạm vi:** Không có đường thay lô trên HT; muốn đổi phải chạy lại phân bổ (F004). Lý do cộng dồn với các điều kiện khác.
+    **Spec:** BL092, BL093, BL094; message MSG-026-05/06/07.
+    **Ghi chú kỹ thuật:** lots.lot_no unique toàn hệ thống (điểm mở: JAN→SKU, Q20).
+    **Phụ thuộc:** E05-03.
+    **Gộp thêm (E05-04):** input_method=MANUAL cần manual_reason_code ∈ {LABEL_DAMAGED, SCANNER_FAILURE, OTHER}; thiếu thì ghi BLOCKED với MANUAL_REASON_REQUIRED. Kỹ thuật: validate request: scanned_lot_no 1–40, scanned_sku_code 1–20, qty số nguyên > 0, input_method ∈ {SCAN, MANUAL}.
+  acceptance:
+  - Quét LOT-CHI003-A khi phân bổ là -B trả 201 BLOCKED [LOT_MISMATCH], loading_checks +1, allocations
+    không đổi (SC-001)
+  - qty 18 trong khi phân bổ 20 trả BLOCKED [QTY_MISMATCH]
+  - Sai lô + sai số lượng cùng lúc liệt kê cả hai lý do
+  - Server trim + upper-case chuỗi quét trước khi so
+  - MANUAL không có lý do trả BLOCKED [MANUAL_REASON_REQUIRED] và vẫn ghi lần kiểm
+  - MANUAL có lý do hợp lệ được lưu và truy vấn phân biệt được với SCAN
+  - Giá trị input_method/manual_reason_code ngoài danh sách trả 400 VALIDATION_ERROR
+  constraint: none
+- key: E05-05
+  parent: null
+  title: '[F005] Chặn dải nhiệt xe, lô không available và hàm thuần evaluateLoadScan'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - constraint:temp-zones
+  spec_refs:
+  - F005-A03
+  - BL091
+  - BL095
+  - BR-TEMP-02
+  - FR-INV-05
+  - ALG-F005-01
+  - BL099
+  - US009
+  depends_on:
+  - E05-03
+  - E05-04
+  body: |
+    **Mục tiêu:** vehicles.temp_band ≠ skus.temp_band → VEHICLE_BAND_MISMATCH; lots.status ≠ available (隔離/保留/廃棄 sau phân bổ) → LOT_NOT_AVAILABLE.
+    **Phạm vi:** Hai điều kiện đọc trạng thái hiện tại sau khi khóa lô; ghi vào block_reasons.
+    **Spec:** BL091 (nhánh dải nhiệt), BL095; MSG-026-08, MSG-026-09.
+    **Ghi chú kỹ thuật:** BL095 dùng chung với kiểm lại ở A5 (E05-11).
+    **Phụ thuộc:** E05-03.
+    **Gộp thêm (E05-05):** Hàm thuần cho cùng danh sách lý do như ALG-F005-01, dùng để test và hiển thị; DB function mới là nơi quyết định. Kỹ thuật: không I/O; bảng test dùng chung với test DB E05-11.
+  acceptance:
+  - Xe CHILLED + SKU FROZEN → BLOCKED [VEHICLE_BAND_MISMATCH] (SC-002)
+  - Lô bị 隔離 sau phân bổ → BLOCKED [LOT_NOT_AVAILABLE] (SC-003)
+  - Dải khớp và lô available thì hai lý do này không xuất hiện
+  - Bảng ca test (mỗi lý do + tổ hợp nhiều lý do) cho cùng kết quả giữa hàm thuần và fn_load_scan
+  - Không dừng ở lý do đầu tiên
+  - Quét hợp lệ trả PASS với reasons rỗng
+  constraint: temp-zones
+  why_separate: Chặn dải nhiệt xe–hàng (3 dải, chính sách công ty) có test độc lập.
+- key: E05-06
+  parent: null
+  title: '[F005] Chặn 消費期限 hard stop và xác nhận 賞味期限 lúc bốc'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F005-A03
+  - BL096
+  - BR-EXP-02
+  - table:lot_events
+  - view:v_lot_effective_dates
+  - BL097
+  - G4
+  - Q08
+  - table:allocations
+  depends_on:
+  - E05-03
+  body: |
+    **Mục tiêu:** Lô USE_BY có expiry_date <= hôm nay (JST) bị chặn USE_BY_REACHED, ghi fn_lot_event_append(USE_BY_BLOCK, context='LOADING'); không có override cho vai trò nào.
+    **Phạm vi:** Hôm nay JST (khác engine phân bổ dùng ngày giao dự kiến); ngày lô từ v_lot_effective_dates, không từ cột gốc lots. 賞味期限 không bị chặn ở đây.
+    **Spec:** BL096; MSG-026-10 (🔒 変更不可).
+    **Ghi chú kỹ thuật:** sự kiện bất biến, ghi kể cả khi lần quét BLOCKED.
+    **Phụ thuộc:** E05-03, E03.
+    **Gộp thêm (E05-06):** allocations.bb_ack_status=PENDING, hoặc lô BEST_BEFORE expiry_date < hôm nay JST mà bb_ack_status <> ACKED (khi đó set PENDING) → BB_ACK_REQUIRED. Kỹ thuật: cập nhật bb_ack_status trong cùng giao dịch ghi lần kiểm.
+  acceptance:
+  - Lô USE_BY đúng hạn hôm nay bị BLOCKED [USE_BY_REACHED] và có đúng một sự kiện USE_BY_BLOCK
+  - Lô BEST_BEFORE cùng hạn không bị chặn bởi nhánh này
+  - Không có tham số/quyền nào bỏ được chặn này
+  - Phân bổ PENDING bị BLOCKED [BB_ACK_REQUIRED]; sau khi QA ACK thì quét lại PASS
+  - Lô BEST_BEFORE quá hạn hôm nay chưa ACK được set PENDING và bị chặn
+  - Lô USE_BY không đi vào nhánh này
+  constraint: expiry-rules
+  why_separate: 消費期限 hard stop phải chặn ở cả phân bổ, bốc và xuất; có test riêng. Phân biệt 賞味期限 (xác
+    nhận có lý do) với 消費期限 (chặn cứng).
+- key: E05-07
+  parent: null
+  title: '[F005] Kiểm lại 日付逆転禁止 lúc bốc (BL109) dưới khóa ALLOC_PAIR'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F005-A03
+  - BL109
+  - BR-DATE-01
+  - ADR-0007
+  - SC-008
+  - table:loading_checks
+  depends_on:
+  - E05-03
+  - E04-11
+  body: |
+    **Mục tiêu:** Mỗi lần quét đọc lại mốc ⑤ = fn_date_reversal_basis(customer, sku) SAU khi giữ advisory lock; lô có expiry_date < basis_expiry → DATE_REVERSAL, lưu block_details {lot_expiry, basis_expiry, basis_lot_no, basis_delivered_at}.
+    **Phạm vi:** Không so với hôm nay, không dùng lịch sử khách khác, không tạo 逸脱 (dispatcher chạy lại phân bổ). Bằng nhau được qua; chưa có lịch sử thì bỏ.
+    **Spec:** BL109; MSG-026-20.
+    **Ghi chú kỹ thuật:** dùng hàm F004 (E04-11), không tự viết lại truy vấn.
+    **Phụ thuộc:** E05-03, E04-11.
+  acceptance:
+  - 'SC-008: phân bổ lô 09-18 khi chưa có lịch sử; POD khác cùng cặp hoàn tất với lô 09-20; quét lô 09-18
+    ra BLOCKED/DATE_REVERSAL, block_details.basis_expiry=2026-09-20'
+  - Cùng kịch bản với CUS-004 (khác khách) không bị chặn
+  - 'Đọc mốc xảy ra sau khi giữ advisory lock: POD đồng thời hoàn tất trước thì thấy mốc mới'
+  - Không có 逸脱 nào được tạo
+  constraint: expiry-rules
+  why_separate: Nhánh 日付逆転禁止 lúc bốc là kiểm chéo giữa POD và phân bổ, có kịch bản đồng thời riêng.
+- key: E05-08
+  parent: null
+  title: '[F005] fn_pre_shipment_check: khung, trạng thái shipment, seal'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:temp-zones
+  spec_refs:
+  - F005-A04
+  - BL100
+  - BL104
+  - SM-F005-01
+  - table:loading_checks
+  - table:shipments
+  - BL103
+  - MSG-026-15
+  - BL101
+  - BL102
+  - FR-F005-002
+  - FR-F005-402
+  - US143
+  depends_on:
+  - E05-03
+  body: |
+    **Mục tiêu:** Khung hàm bước 2: kiểm status ∈ {LOADED, READY, CHECK_BLOCKED}, nạp TEMP rule hiệu lực tại now(), ghi loading_checks và chuyển shipment READY/CHECK_BLOCKED kèm last_pre_check_id, seal_no, precheck_valid_until.
+    **Phạm vi:** Lần kiểm mới luôn được ghi, trạng thái theo lần mới nhất (BL104); khác trạng thái → 409 NOT_ALL_LOADED (未積込の明細があります); validate nhiệt trong TEMP_INPUT_RANGE (−40.0..40.0, tối đa 2 chữ số lẻ), seal không rỗng.
+    **Spec:** A4, BL100, BL104; precheck_valid_until = checked_at + PRECHECK_VALID_MIN (60).
+    **Ghi chú kỹ thuật:** lưu temp_rule_version_id; Idempotency-Key; shipment_row_version.
+    **Phụ thuộc:** E05-03, E01.
+    **Gộp thêm (E05-08):** seal_no không khớp ^[A-Z0-9-]{6,20}$ → BLOCKED SEAL_INVALID, shipment CHECK_BLOCKED, không tạo 逸脱. Kỹ thuật: validate sau khi đã chắc ghi được lần kiểm.
+    **Nhóm (E05-08):** Nhóm E05-08…E05-08: bước 2 chỉ chạy khi mọi phân bổ đã LOADED; ghi loading_checks(PRE_SHIPMENT); shipment → READY hoặc CHECK_BLOCKED.
+  acceptance:
+  - Shipment còn dòng chưa LOADED trả 409 NOT_ALL_LOADED
+  - Lần kiểm đạt đặt READY với precheck_valid_until = checked_at + 60 phút
+  - Kiểm lại sau BLOCKED ghi bản ghi mới, bản BLOCKED cũ và 逸脱 đã tạo vẫn giữ
+  - 'Version TEMP mới có hiệu lực giữa ca: mỗi lần kiểm dùng version tại checked_at và lưu temp_rule_version_id'
+  - Nhiệt ngoài miền vật lý trả 400 và KHÔNG ghi lần kiểm
+  - Seal rỗng hoặc sai định dạng trả BLOCKED [SEAL_INVALID] và không có deviation_id
+  - Seal hợp lệ + nhiệt đạt cho READY
+  - Pattern đọc từ cấu hình SEAL_NO_PATTERN
+  constraint: none
+- key: E05-09
+  parent: null
+  title: '[F005] Kiểm nhiệt bước 2: làm tròn/biên (BL101) và tạo 逸脱'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:temp-zones
+  spec_refs:
+  - F005-A04
+  - BL101
+  - BR-TEMP-01
+  - G1
+  - G2
+  - SC-004
+  - BL102
+  - FR-F005-402
+  - INT-F005-01
+  - table:deviations
+  depends_on:
+  - E05-08
+  body: |
+    **Mục tiêu:** rounded = sign(v) × round(|v|×10)/10 (half-away-from-zero); ok = (min null hoặc rounded ≥ min) và (max null hoặc rounded ≤ max); dải xe = vehicles.temp_band, dải hàng = skus.temp_band.
+    **Phạm vi:** Dùng chung hàm checkTempBand với F002/F008/F006 (F001 BL009); không tự cài lại. Ngoài dải → lý do VEHICLE_TEMP_OUT_OF_BAND / CARGO_TEMP_OUT_OF_BAND.
+    **Spec:** BL101.
+    **Ghi chú kỹ thuật:** lưu giá trị đã làm tròn vào loading_checks.
+    **Phụ thuộc:** E05-08.
+    **Gộp thêm (E05-09):** Mỗi lần kiểm nhiệt không đạt (gộp cả nhiệt xe và nhiệt hàng) gọi raise_deviation({source:'LOADING', kind:'TEMP_EXCURSION', lot_ids, measured, temp_band, rule_version_id, source_ref:{table:'shipments', id}, detected_by, detected_at}) đúng một lần. Kỹ thuật: raise_deviation có thể cách ly lô → F003 gọi A18 gỡ phân bổ (đã khóa order_lines trước).
+  acceptance:
+  - '冷蔵: 5.04 → PASS; 5.05 → BLOCKED (SC-004)'
+  - Biên đúng 0.0 và 5.0 hợp lệ; số âm làm tròn đối xứng
+  - Giá trị lưu là giá trị đã làm tròn
+  - Ngưỡng đọc từ version TEMP, không hard-code
+  - Cả nhiệt xe và hàng ngoài dải chỉ tạo 1 逸脱 chứa cả hai giá trị
+  - 逸脱 có temp_rule_version_id, dải, giá trị đo, source_ref shipment
+  - Giả lập raise_deviation lỗi thì không có loading_checks mới
+  - Kiểm lại lần hai không đạt tạo 逸脱 mới (mỗi lần kiểm một 逸脱)
+  constraint: temp-zones
+  why_separate: Biên bao gồm và làm tròn của ngưỡng nhiệt là điểm dễ sai; cần test biên riêng. Nhiệt ngoài
+    dải là chính sách công ty và là đầu vào 逸脱 (F008).
+- key: E05-10
+  parent: null
+  title: '[F005] API pre-shipment-checks và dispatch'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F005-A04
+  - FR-F005-002
+  - US143
+  - F005-A05
+  - FR-F005-403
+  - US144
+  depends_on:
+  - E05-08
+  - E05-09
+  - E05-11
+  body: |
+    **Mục tiêu:** Endpoint bước 2 trả 201 {check_id, result, reasons[], deviation{id, deviation_no}, temp_rule{version_code}, precheck_valid_until}.
+    **Phạm vi:** Validation 400 (miền nhiệt, seal), idempotency, map lỗi; message gồm giá trị/dải/version (vd. 車両温度が許容範囲外です（7.0℃／基準 0.0〜5.0℃）).
+    **Spec:** A4.
+    **Ghi chú kỹ thuật:** thứ tự khóa nằm trong DB function.
+    **Phụ thuộc:** E05-08.
+    **Gộp thêm (E05-10):** Endpoint 出荷確定 cho warehouse_lead, request {shipment_row_version}, map lỗi A5 sang message JA. Kỹ thuật: retry 40P01/40001/55P03.
+  acceptance:
+  - Kết quả BLOCKED trả 201 với reasons và deviation_no khi ngoài dải
+  - Kết quả PASS trả precheck_valid_until
+  - Mã lỗi/ message JA khớp spec; chỉ warehouse_operator/lead gọi được
+  - Thành công trả 200 theo mẫu; lỗi trả đúng mã/ message JA
+  - Vai trò khác nhận 403 FORBIDDEN
+  - row_version cũ trả 409 SHIPMENT_STALE
+  constraint: none
+- key: E05-11
+  parent: null
+  title: '[F005] fn_dispatch_shipment: kiểm lại, trừ tồn, đổi trạng thái'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F005-A05
+  - BL105
+  - BL095
+  - BL096
+  - FR-F005-204
+  - BL108
+  - SM-F005-01
+  - SM-F004-01
+  - table:lots
+  - table:lot_events
+  - table:order_lines
+  - table:shipments
+  - FR-F005-403
+  - US144
+  depends_on:
+  - E05-08
+  body: |
+    **Mục tiêu:** Trước khi xuất kiểm: status=READY, now() < precheck_valid_until, mọi lô LOADED còn available và chưa đến 消費期限 hôm nay.
+    **Phạm vi:** Lỗi 409 PRECHECK_NOT_PASSED, PRECHECK_EXPIRED (有効期限 60分), LOADED_LOT_NOT_AVAILABLE, USE_BY_REACHED; 403 nếu không phải 倉庫責任者. Spec chưa nói có ghi USE_BY_BLOCK ở bước này không (xem gaps).
+    **Spec:** BL105 (thời hạn [INFERRED]); BL095/BL096 dùng chung với A3.
+    **Ghi chú kỹ thuật:** dùng lại hàm kiểm lô còn dùng được của E05-05/E05-06.
+    **Phụ thuộc:** E05-08.
+    **Gộp thêm (E05-11):** Một giao dịch: phân bổ giữ LOADED; lots.qty_on_hand −= qty, qty_allocated −= qty; lot_events(SHIPPED, qty, shipment_id) qua F003; order_lines → DISPATCHED; shipments → DISPATCHED (dispatched_by/at); audit_log SHIPMENT_DISPATCH. Kỹ thuật: UPDATE lô có điều kiện, không để âm.
+    **Nhóm (E05-11):** Nhóm E05-11…E05-11: chỉ warehouse_lead, status=READY và còn hạn precheck; kiểm lại lô; trừ tồn và chuyển trạng thái nguyên tử.
+  acceptance:
+  - precheck_valid_until quá hạn trả 409 PRECHECK_EXPIRED, tồn không đổi (SC-005)
+  - Shipment chưa READY trả 409 PRECHECK_NOT_PASSED
+  - Lô LOADED bị cách ly sau khi bốc trả 409 LOADED_LOT_NOT_AVAILABLE; lô USE_BY đến hạn trả 409 USE_BY_REACHED
+  - Vai trò không phải warehouse_lead nhận 403
+  - 'Sau xuất: tồn giảm đúng qty, lot_events SHIPPED cho từng lô, mọi order_lines của shipment ở DISPATCHED'
+  - Gọi lại cùng Idempotency-Key trả response cũ, tồn không giảm lần hai
+  - Lỗi giữa chừng rollback toàn bộ
+  - '80 user đồng thời: p95 ghi ≤ 3 giây (SC-007 / NFR-PERF-01)'
+  constraint: expiry-rules
+  why_separate: Kiểm lại hard stop 消費期限 độc lập với bước quét.
+- key: E05-12
+  parent: null
+  title: '[F005] 積込取消 (fn_unload_allocation): dỡ một lô trước khi xuất kèm lý do'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  spec_refs:
+  - F005-A06
+  - BL106
+  - BL108
+  - SM-F005-01
+  - SM-F004-01
+  - FR-F005-602
+  - US144
+  - table:loading_checks
+  depends_on:
+  - E05-03
+  body: |
+    **Mục tiêu:** warehouse_lead dỡ một phân bổ LOADED: ghi loading_checks(UNLOAD), phân bổ về ACTIVE, dòng đơn LOADED → ALLOCATED, shipment lùi LOADING/OPEN (phải kiểm trước xuất lại).
+    **Phạm vi:** reason_code ∈ {PRECHECK_FAILED, WRONG_LOADING, VEHICLE_CHANGE, OTHER}, reason_text bắt buộc khi OTHER (≤ 500); lỗi 409 NOT_LOADED, 409 SHIPMENT_ALREADY_DISPATCHED. Hàng quay về sau khi xe rời kho là R1.1 (FT06-05).
+    **Spec:** A6, BL106 [INFERRED].
+    **Ghi chú kỹ thuật:** khóa dòng đơn của phân bổ → shipments → lô → phân bổ; lot_events(UNLOADED); last_pre_check_id giữ nguyên.
+    **Phụ thuộc:** E05-03.
+  acceptance:
+  - 'Dỡ lô LOADED: allocations.status=ACTIVE, loaded_check_id=null, lot_events UNLOADED, dòng đơn về ALLOCATED'
+  - Shipment READY/CHECK_BLOCKED/LOADED lùi LOADING hoặc OPEN đúng theo số dòng còn bốc
+  - Shipment đã DISPATCHED trả 409 SHIPMENT_ALREADY_DISPATCHED; phân bổ chưa LOADED trả 409 NOT_LOADED
+  - Thiếu reason_text khi OTHER trả 422; vai trò khác warehouse_lead nhận 403
+  - Có loading_checks UNLOAD với lý do
+  constraint: none
+- key: E05-13
+  parent: null
+  title: '[F005] Ma trận quyền, phiên HT ngắn, Idempotency-Key và online-only cho API F005 (A0)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F005-A00
+  - FR-F005-601
+  - FR-F005-602
+  - BL107
+  - ADR-0004
+  - ADR-0005
+  - K5
+  depends_on: []
+  body: |
+    **Mục tiêu:** Gắn quyền shipment.read/loading.scan/pre_check/dispatch/unload đúng ma trận (A5/A6 chỉ warehouse_lead), mọi POST bắt buộc Idempotency-Key, không hàng đợi offline cho F005.
+    **Phạm vi:** Phiên thiết bị dùng chung hết hạn khi không thao tác; giá trị 10 hay 15 phút là điểm lệch spec (xem gaps).
+    **Spec:** A0, BL107.
+    **Ghi chú kỹ thuật:** dùng withAuth/idempotency của E12; 401 trên HT xóa form.
+    **Phụ thuộc:** E12.
+  acceptance:
+  - Bảng quyền 5 vai trò × 5 thao tác trả đúng 200/403
+  - POST thiếu Idempotency-Key trả 400
+  - Phiên hết hạn trả 401 và HT về màn đăng nhập
+  - sales_ops, approver, master_admin, it_admin, manager, driver nhận 403
+  constraint: none
+- key: E05-14
+  parent: null
+  title: '[F005] SCR026 khung wizard, bước 0 quét xe, idempotency client, online-only'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  spec_refs:
+  - SCR026
+  - F005-A01
+  - F005-A02
+  - FR-F005-101
+  - FR-F005-201
+  - MSG-026-01
+  - MSG-026-03
+  - MSG-026-23
+  - MSG-026-26
+  - BL107
+  - ADR-0005
+  - K5
+  - FR-F005-601
+  - E22
+  - E23
+  depends_on:
+  - E05-02
+  body: |
+    **Mục tiêu:** Khung HT dọc: stepper (E01), ô quét xe autofocus (E02), thẻ 出荷便 (E03), danh sách 積込リスト (E04), chỉ báo mạng (E23), xử lý trạng thái empty/loading/forbidden/stale.
+    **Phạm vi:** Route /outbound/loading/{shipmentId}?step=; mở lại tiếp tục đúng bước theo shipment.status; 403 trang cho vai trò không có quyền màn.
+    **Spec:** SCR026 §2–§5, §8.
+    **Ghi chú kỹ thuật:** wedge scanner gửi Enter; không cuộn ngang; nút ≥ 48 px.
+    **Phụ thuộc:** E05-02, E05-02.
+    **Gộp thêm (E05-14):** HT sinh UUID v4 khi bắt đầu một lần quét/gửi, giữ key khi 再送信; mất mạng báo 未送信 và KHÔNG lưu thao tác để gửi sau. Kỹ thuật: chung helper với các màn kho online-only khác (E02, E03).
+  acceptance:
+  - Quét xe V-C01 hiển thị 'SH-... ／ 冷蔵 ／ 0/3 積込済' và chuyển đúng bước
+  - Xe không có hôm nay hiển thị MSG-026-03; xe không có trong master MSG-026-01
+  - 'Danh sách lô: 未積込 lên đầu, hiển thị hạn (消費/賞味), SL + đơn vị'
+  - Mất mạng hiển thị E23 ✕ (MSG-026-23) và chặn gửi thao tác
+  - 'Ngắt mạng giữa lúc gửi: hiển thị MSG-026-23, nút 再送信 gửi lại cùng key và server trả response cũ (không
+    tạo bản ghi trùng)'
+  - 'Reload trang không khôi phục thao tác chưa gửi (kiểm bằng review: không có storage hàng đợi)'
+  - Banner online-only xuất hiện khi mất mạng
+  constraint: none
+- key: E05-15
+  parent: null
+  title: '[F005] SCR026 bước ①: form quét lô/SKU/số lượng, băng kết quả, nhập tay'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:expiry-rules
+  spec_refs:
+  - SCR026
+  - F005-A03
+  - BL092
+  - BL096
+  - BL097
+  - BL098
+  - BL109
+  - FR-F005-202
+  - US009
+  - MSG-026-05
+  - MSG-026-24
+  depends_on:
+  - E05-03
+  - E05-14
+  body: |
+    **Mục tiêu:** Quét lô (E05) → SKU (E06) → nhập SL (E07) → Enter gửi; băng xanh/đỏ (E11) liệt kê mọi lý do, rung và âm báo; chuyển nhập tay (E08/E09).
+    **Phạm vi:** Focus tự chuyển E05→E06→E07→gửi; kết quả đỏ không tự mất tới lần quét kế; hiển thị 🔒 変更不可 cho 消費期限; MSG-026-05…13, 20, 21; không điền sẵn số phân bổ ở E07.
+    **Spec:** SCR026 E04–E11, E24, Branches.
+    **Ghi chú kỹ thuật:** hiển thị 'lô được phân bổ' khi LOT_MISMATCH (không có nút thay lô).
+    **Phụ thuộc:** E05-03, E05-14.
+  acceptance:
+  - 'PASS: băng xanh MSG-026-24, rung ngắn, dòng E04 → 積込済, focus về E05'
+  - BLOCKED nhiều lý do liệt kê đủ; 消費期限 hiển thị khóa, không có nút bỏ qua
+  - DATE_REVERSAL hiển thị MSG-026-20 kèm '直近納品期限 {date}（{lot}）'
+  - Nhập tay bắt buộc chọn lý do (MSG-026-13)
+  - Khi đủ dòng hiển thị MSG-026-04 và chuyển bước ②
+  constraint: expiry-rules
+  why_separate: Hiển thị đúng các chặn 消費期限/賞味期限/日付逆転 cho người bốc.
+- key: E05-16
+  parent: null
+  title: '[F005] SCR026 bước ② nhiệt/seal và bước ③ 出荷確定, dialog 積込取消'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:temp-zones
+  spec_refs:
+  - SCR026
+  - F005-A04
+  - BL101
+  - BL102
+  - BL103
+  - FR-F005-402
+  - MSG-026-14
+  - MSG-026-15
+  - MSG-026-16
+  - MSG-026-25
+  - F005-A05
+  - F005-A06
+  - BL105
+  - BL106
+  - FR-F005-204
+  - MSG-026-18
+  - MSG-026-19
+  - MSG-026-22
+  - MSG-026-27
+  depends_on:
+  - E05-10
+  - E05-14
+  - E05-12
+  body: |
+    **Mục tiêu:** Nhập 車両温度 (E12), 荷物温度 (E13), 封印番号 (E14); hiển thị dải chuẩn và version TEMP (E15); kết quả kèm số 逸脱 (E17) và nút 再チェック.
+    **Phạm vi:** Bàn phím số có dấu −; tối đa 2 chữ số lẻ (server làm tròn 1); ngoài miền −40..40 hiện MSG-026-16 (không ghi lần kiểm); đếm ngược hiệu lực E19.
+    **Spec:** SCR026 E12–E17, E19.
+    **Ghi chú kỹ thuật:** giữ dữ liệu form khi mất mạng.
+    **Phụ thuộc:** E05-10, E05-14.
+    **Gộp thêm (E05-16):** 倉庫責任者 xem tóm tắt, giữ nút E18 1 giây để 出荷確定; dỡ một lô qua dialog R6 (E20, E21). Kỹ thuật: giữ-1-giây là [INFERRED]; màn hoàn tất 次の車両.
+  acceptance:
+  - Nhiệt ngoài dải hiển thị MSG-026-14 với giá trị/dải/số 逸脱 và giữ bước ②
+  - Seal sai hiển thị MSG-026-15, không có 逸脱
+  - PASS hiển thị MSG-026-25 và bắt đầu đếm 60:00
+  - Nhiệt ngoài miền vật lý bị chặn ở form
+  - Giữ chưa đủ 1 giây không gửi; đủ 1 giây gửi và hiển thị MSG-026-19
+  - 'Quá 60 phút: E18 bị khóa, hiển thị MSG-026-18'
+  - Dialog 積込取消 chỉ hiện với warehouse_lead; dòng về 未積込, shipment lùi bước ①
+  - Lỗi 409 hiển thị đúng message JA tương ứng
+  constraint: temp-zones
+  why_separate: Chặn xuất theo ngưỡng nhiệt chính sách công ty, kèm đường dẫn 逸脱.
+- key: E05-17
+  parent: null
+  title: '[F005] Test fn_load_scan theo từng lý do chặn (SC-001…003, 006, 008, US009)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:expiry-rules
+  spec_refs:
+  - F005-A03
+  - SC-001
+  - SC-002
+  - SC-003
+  - SC-006
+  - SC-008
+  - US009
+  - BL091
+  - BL092
+  - BL095
+  - BL096
+  - BL097
+  - BL107
+  - BL109
+  depends_on:
+  - E05-03
+  - E05-04
+  - E05-05
+  - E05-06
+  - E05-07
+  - E04-25
+  body: |
+    **Mục tiêu:** Bộ test DB bảo vệ hành vi kiểm bốc: mỗi mã lý do một ca, tổ hợp nhiều lý do, idempotency, ca đồng thời POD ↔ quét.
+    **Phạm vi:** SC-008 cần POD đồng thời cùng cặp CUS-003/CHI-002 (và đối chứng CUS-004); BB_ACK, USE_BY_BLOCK sự kiện.
+    **Spec:** SC-001…003, SC-006, SC-008, US009.
+    **Ghi chú kỹ thuật:** dùng fixture R-06 của E04-25.
+    **Phụ thuộc:** E05-03, E04-25.
+  acceptance:
+  - Có ca test pass cho LOT/SKU/QTY_MISMATCH, VEHICLE_BAND_MISMATCH, LOT_NOT_AVAILABLE, USE_BY_REACHED,
+    BB_ACK_REQUIRED, DATE_REVERSAL, MANUAL_REASON_REQUIRED
+  - Gửi 2 lần cùng key chỉ 1 bản ghi loading_checks
+  - SC-008 cho BLOCKED/DATE_REVERSAL với CUS-003 và không chặn CUS-004
+  - 'Ca hai HT quét cùng lô: một PASS, một ALREADY_LOADED'
+  constraint: expiry-rules
+  why_separate: Bảo vệ các chặn 消費期限/賞味期限/日付逆転 ở bước bốc.
+- key: E05-18
+  parent: null
+  title: '[F005] Test bước 2, 出荷確定, 積込取消 và tải 80 user (SC-004, SC-005, SC-007, US143/144)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:temp-zones
+  spec_refs:
+  - F005-A04
+  - F005-A05
+  - F005-A06
+  - SC-004
+  - SC-005
+  - SC-007
+  - US143
+  - US144
+  - BL101
+  - BL102
+  - BL105
+  - BL106
+  depends_on:
+  - E05-08
+  - E05-09
+  - E05-11
+  - E05-12
+  body: |
+    **Mục tiêu:** Kiểm chứng biên nhiệt 5.04/5.05, một 逸脱 cho mỗi lần kiểm không đạt, precheck hết hạn, trừ tồn nguyên tử, dỡ lô, p95 ghi ≤ 3 giây ở 80 user.
+    **Phạm vi:** Test cả hai dải nhiệt biên (0.0 và 5.0; âm cho đông lạnh), seal sai, state machine SM-F005-01 mọi cạnh đã triển khai.
+    **Spec:** SC-004, SC-005, SC-007; US143, US144.
+    **Ghi chú kỹ thuật:** tải đo cùng E04-26.
+    **Phụ thuộc:** E05-08, E05-11, E05-12.
+  acceptance:
+  - 5.04 PASS, 5.05 BLOCKED + đúng 1 deviation có temp_rule_version_id (SC-004)
+  - precheck hết hạn → 409 PRECHECK_EXPIRED, tồn không đổi (SC-005)
+  - Mọi cạnh SM-F005-01 đã triển khai có ít nhất một test
+  - '80 user đồng thời: p95 ghi ≤ 3 giây (SC-007)'
+  constraint: temp-zones
+  why_separate: Biên ngưỡng nhiệt là chính sách công ty, cần test biên riêng.
+unmapped:
+- spec: F005 FT05-01 picking task theo zone/tuyến
+  reason: 'R1.1 (P1): R1.0 lấy hàng theo phân bổ ở SCR022'
+- spec: F005 thay lô khác trên HT
+  reason: 'Non-scope: muốn đổi lô phải chạy lại phân bổ ở F004'
+- spec: F005 hàng quay về sau khi xe rời kho (dỡ sau 出荷確定)
+  reason: R1.1 — trả hàng FT06-05 (F005 §5.3 điểm mở 3)
+- spec: F005 map JAN → SKU khi máy quét đọc JAN 13 số
+  reason: Điểm mở (Q20) chưa có thiết kế; bảng map thuộc F001; xem gaps
+- spec: F005 migration shipments, loading_checks (check_no, check_type, block_details...) và GAP-045/046
+  reason: Thuộc epic E14 (schema migration/prototype gap) do agent khác phụ trách; E05 chỉ ghi dependency
+- spec: F005 phần publish_route gọi fn_sync_shipment_from_route_version (phía F007)
+  reason: Thuộc epic E07; E05 chỉ cung cấp hàm A7

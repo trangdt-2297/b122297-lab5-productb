@@ -1,0 +1,292 @@
+epic:
+  id: E16
+  title: Làm rõ spec LAB-4 trước khi làm
+  spec_refs: [PREMISE, gaps-final]
+  release: R1.0
+  summary: Các câu hỏi cần Khách hàng A (qua BrSE) hoặc chủ thiết kế LAB-4 trả lời để các issue E01-E15 viết được tiêu chí chấp nhận. Mỗi issue ghi những issue bị chặn.
+issues:
+- key: E16-01
+  parent: null
+  title: '[Đơn hàng] Chốt phạm vi duy nhất erp_ref và kiểu số lượng của cả chuỗi'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [F004-A2, BL060, BL061, OP-01, GAP-023, G-17, G-18, E04-01, E04-02, E04-12, E05-04, E14-11, E14-13, E14-14]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Hỏi Khách hàng A (qua BrSE) hai điểm về dòng đơn: số tham chiếu đơn (erp_ref) duy nhất theo từng khách hay toàn cục, và có SKU nào bán theo số lẻ (kg) để quyết định qty là số nguyên hay numeric(12,3) cho nhập, phân bổ, bốc, giao.
+
+    **Spec:** F004-A2, BL060, BL061, OP-01, GAP-023. Gap: G-17, G-18.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E04-01, E04-02, E04-12, E05-04, E14-11, E14-13, E14-14.
+  acceptance: ['Có câu trả lời cho: UK erp_ref theo (khách, số đơn) hay toàn cục; có hay không SKU tính theo số lẻ', Quyết định kiểu qty ghi vào PREMISE (bảng hướng đã chốt) và E14-13 cập nhật theo, Tiêu chí DUPLICATE_REFERENCE và QTY_INVALID của E04-01/E04-02 được cập nhật theo câu trả lời, 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E04-01, E04-02, E04-12, E05-04, E14-11, E14-13, E14-14) được mở.']
+  constraint: none
+- key: E16-02
+  parent: null
+  title: '[Giờ lái] Chốt định nghĩa 始業/終業 cho POD và timeline kế hoạch'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification', 'constraint:driver-hours-2024']
+  spec_refs: [F006-A6, F007-BL144, SCR032, FR-SCH-02, G-24, E06-11, E07-11, E07-13, E07-37]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chốt 始業/終業 là sự kiện nào trong dữ liệu (DUTY_START/DUTY_END của driver_work_logs hay thao tác riêng), và biên đầu/cuối của timeline kế hoạch (LOAD đầu tiên hay xuất kho; hoạt động cuối). F006 dùng để đóng cửa sổ sửa POD, F007 dùng để tính 拘束.
+
+    **Spec:** F006-A6, F007-BL144, SCR032, FR-SCH-02. Gap: G-24.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E06-11, E07-11, E07-13, E07-37.
+  acceptance: [Có định nghĩa 始業/終業 bằng tên sự kiện/cột dữ liệu và ví dụ ca đêm qua ngày, Biên timeline kế hoạch và timeline thực tế ghi rõ cho BL135-BL142, Định nghĩa ghi vào PREMISE; E06-11 và E07-11 có tiêu chí biên viết được, 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E06-11, E07-11, E07-13, E07-37) được mở.']
+  constraint: driver-hours-2024
+  why_separate: Câu hỏi ảnh hưởng luật giờ lái (cổng publish cứng), cần câu trả lời có nguồn trước khi đóng issue E07.
+- key: E16-03
+  parent: null
+  title: '[Giờ lái] Chốt luật bản đồ: chặng không GPS, trần phút và estimate quá 24 giờ'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification', 'constraint:driver-hours-2024']
+  spec_refs: [F007-A12, INT-001, Q13, ADR-0010, FT11-05, IF-MAP-01, G-31, E07-01, E07-02, E07-10, E07-29, E11-12]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chốt: (1) thời gian di chuyển chặng từ điểm bàn giao không có tọa độ; (2) Q13 trần phút bản đồ; (3) '24 giờ' của cổng publish là thời gian di chuyển hay tuổi dữ liệu cache, và mã lỗi/vị trí kiểm trong publish_route.
+
+    **Spec:** F007-A12, INT-001, Q13, ADR-0010, FT11-05, IF-MAP-01. Gap: G-31.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E07-01, E07-02, E07-10, E07-29, E11-12.
+  acceptance: ['Có câu trả lời cho ba điểm trên, ghi nguồn người trả lời', Mã lỗi và nơi kiểm estimate quá hạn trong publish_route được ghi vào F007 technical-spec/PREMISE, 'E07-10, E07-02, E07-29, E11-12 cập nhật tiêu chí chấp nhận theo câu trả lời', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E07-01, E07-02, E07-10, E07-29, E11-12) được mở.']
+  constraint: driver-hours-2024
+  why_separate: Câu hỏi ảnh hưởng luật giờ lái (cổng publish cứng), cần câu trả lời có nguồn trước khi đóng issue E07.
+- key: E16-04
+  parent: null
+  title: '[Bảo mật] Chốt tạo user lần đầu qua IdP và nhận biết thiết bị dùng chung'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [FT11-02, IF-IDP-01, PERM002, OP-07, Q19, G-45, E05-13, E06-13, E11-07, E12-01, E12-07]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Hỏi Khách hàng A: it_admin gán role cho người chưa đăng nhập lần nào bằng cách tạo trước (email/sub) hay user tự tạo không role rồi gán; claim IdP → user/role; thiết bị dùng chung đăng ký ở đâu (bảng devices, IP hay MDM) và 'kết thúc ca' là giờ nào.
+
+    **Spec:** FT11-02, IF-IDP-01, PERM002, OP-07, Q19. Gap: G-45.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E05-13, E06-13, E11-07, E12-01, E12-07.
+  acceptance: [Có câu trả lời cho cách tạo user lần đầu và claim ánh xạ role, Có cách nhận biết phiên thiết bị dùng chung và quy tắc hết phiên cuối ca, 'Quyết định ghi vào PREMISE; E11-07, E12-07, E12-01 cập nhật tiêu chí', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E05-13, E06-13, E11-07, E12-01, E12-07) được mở.']
+  constraint: none
+- key: E16-05
+  parent: null
+  title: '[Lưu trữ] Chốt purge R1.0, phạm vi legal hold và thời hạn lưu luật định gạo/bò'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification', 'constraint:traceability-legal']
+  spec_refs: [FT12-05, ADR-0009, DR-RET-01, legal_holds, BR-TRACE-01, G-49, E09-14, E12-16, E12-17, E14-05]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Hỏi Khách hàng A/pháp chế: R1.0 cần job purge chạy thật hay chỉ luồng yêu cầu + duyệt + kiểm legal hold; legal hold theo từng scope_type giữ những bảng/khóa nào; thời hạn lưu luật định riêng của dữ liệu truy xuất gạo/bò so với nhóm RET-3Y.
+
+    **Spec:** FT12-05, ADR-0009, DR-RET-01, legal_holds, BR-TRACE-01. Gap: G-49.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E09-14, E12-16, E12-17, E14-05.
+  acceptance: ['Có câu trả lời cho ba điểm; thời hạn luật định ghi bằng mã yêu cầu, không chép nguyên văn', Bảng ánh xạ scope_type → bảng/khóa bị giữ ghi vào PREMISE hoặc data-dictionary, 'E12-16, E12-17, E09-14 cập nhật tiêu chí; E14-05 chốt cột scope', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E09-14, E12-16, E12-17, E14-05) được mở.']
+  constraint: traceability-legal
+  why_separate: Câu hỏi về thời hạn lưu/giữ dữ liệu truy xuất bắt buộc theo luật (gạo, bò); trả lời sai làm sai nghĩa vụ pháp lý.
+- key: E16-06
+  parent: null
+  title: '[Xuất hồ sơ] Chốt nội dung gói audit và mẫu gói HACCP tháng'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [FT10-03, FT10-04, FR-RPT-02, FORM-HACCP-01, NFR-AUD-01, G-40, E10-02, E10-03, E10-06, E10-07]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chốt nội dung, tham số và cấu trúc thư mục của gói audit evidence export (audit_log nào, phạm vi, khoảng ngày) và xin mẫu hồ sơ HACCP tháng (FORM-HACCP-01) Khách hàng A đang dùng để dựng PDF.
+
+    **Spec:** FT10-03, FT10-04, FR-RPT-02, FORM-HACCP-01, NFR-AUD-01. Gap: G-40.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E10-02, E10-03, E10-06, E10-07.
+  acceptance: [Có danh sách nội dung gói audit và tham số đầu vào được khách xác nhận, Có mẫu hồ sơ HACCP tháng hoặc xác nhận bố cục tạm của E10-06, 'E10-02, E10-06, E10-07 cập nhật tiêu chí theo câu trả lời', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E10-02, E10-03, E10-06, E10-07) được mở.']
+  constraint: none
+- key: E16-07
+  parent: null
+  title: '[Tích hợp] Chốt file ERP inbound/inventory-result và vị trí kho archive'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [IF-ERP-01, IF-ARCH-01, FT11-03, Q18, G-43, G-44, E10-07, E11-03, E11-05, E11-08, E11-09, E12-13]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chốt: file inbound ERP dùng làm gì ở R1.0 (đối chiếu phiếu nhập hay chỉ lưu); cột và ý nghĩa inventory-result (tồn SKU-lô hay kết quả giao); archive là bucket S3 trong tài khoản Khách hàng A hay hệ thống ngoài. Gộp với E11-08 (issue làm rõ archive đã có trong epic E11).
+
+    **Spec:** IF-ERP-01, IF-ARCH-01, FT11-03, Q18. Gap: G-43, G-44.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E10-07, E11-03, E11-05, E11-08, E11-09, E12-13.
+  acceptance: [Có câu trả lời về mục đích inbound và nội dung inventory-result, Có quyết định vị trí và giao thức archive, 'E11-05, E11-08, E11-09, E12-13, E10-07 cập nhật tiêu chí; quyết định ghi vào PREMISE', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E10-07, E11-03, E11-05, E11-08, E11-09, E12-13) được mở.']
+  constraint: none
+- key: E16-08
+  parent: null
+  title: '[Migration] Chốt đích nạp POD_INDEX và nơi lưu legacy_codes của khách'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [FT13-01, OP-15, BRK-07, POD_INDEX, DR-MIG-01, G-39, G-58, E09-05, E13-03, E13-04, E13-08]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chốt: dữ liệu 'index POD' cũ nạp vào bảng nào ở R1.0 khi ảnh POD cũ là R1.1 (đề xuất bảng chỉ mục riêng, không qua pods); mã khách cũ (BRK-07) lưu ở customers.legacy_codes hay nơi khác và nguồn dữ liệu của nó. Gộp với E13-08.
+
+    **Spec:** FT13-01, OP-15, BRK-07, POD_INDEX, DR-MIG-01. Gap: G-39, G-58.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E09-05, E13-03, E13-04, E13-08.
+  acceptance: [Có quyết định bảng/nơi lưu POD_INDEX và legacy_codes, Nguồn dữ liệu mã khách cũ được chỉ rõ, 'E13-08, E13-03, E13-04, E09-05 cập nhật tiêu chí; quyết định ghi vào PREMISE', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E09-05, E13-03, E13-04, E13-08) được mở.']
+  constraint: none
+- key: E16-09
+  parent: null
+  title: '[Nghiệm thu] Lấy tiêu chí các cổng ACC-* để lập ma trận test'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [ACC-FUN-01, ACC-DATE-01, ACC-SCH-01, ACC-TEMP-01, ACC-TRC-01, ACC-NFR-01, ACC-MIG-01, ACC-GO-01, G-59, E15-01, E15-02, E15-03, E15-04, E15-05, E15-06]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** BrSE cung cấp tiêu chí từng cổng ACC-FUN/DATE/SCH/TEMP/TRC/NFR/MIG/GO bằng cách dẫn mã (không chép nội dung RFP vào repo) để QA lập ma trận cổng × test case × tầng kiểm. Gộp với E15-01.
+
+    **Spec:** ACC-FUN-01, ACC-DATE-01, ACC-SCH-01, ACC-TEMP-01, ACC-TRC-01, ACC-NFR-01, ACC-MIG-01, ACC-GO-01. Gap: G-59.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E15-01, E15-02, E15-03, E15-04, E15-05, E15-06.
+  acceptance: [Có tiêu chí từng cổng dạng dẫn mã cho QA, Ma trận E15-01 lập được từ tiêu chí này, E15-02 đến E15-06 cập nhật tiêu chí theo ma trận, 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E15-01, E15-02, E15-03, E15-04, E15-05, E15-06) được mở.']
+  constraint: none
+- key: E16-10
+  parent: null
+  title: '[F001] Chốt nhãn tiếng Nhật PARAM_LABELS_JA cho TEMP, DRIVER, DELIVERY_WINDOW'
+  layer: doc
+  role: BRSE
+  labels: ['layer:doc', 'role:brse', 'type:clarification']
+  spec_refs: [F001-PARAM_LABELS_JA, F001-A8, SCR010, G-09, E01-08, E01-16, E01-17, E01-18, E01-19]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** BrSE/Khách hàng A duyệt danh sách nhãn tiếng Nhật của khoảng 25 khóa DRIVER, khóa TEMP và DELIVERY_WINDOW dùng ở so sánh version (A8) và SCR010 (E12).
+
+    **Spec:** F001-PARAM_LABELS_JA, F001-A8, SCR010. Gap: G-09.
+
+    **Ghi chú:** Người trả lời: Khách hàng A qua BrSE. Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E01-08, E01-16, E01-17, E01-18, E01-19.
+  acceptance: [Có bảng khóa → nhãn JA đã được duyệt, Bảng ghi vào F001 technical-spec mục 4.6 hoặc PREMISE, 'E01-08, E01-16 đến E01-19 thay nhãn [INFERRED] bằng nhãn đã duyệt', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E01-08, E01-16, E01-17, E01-18, E01-19) được mở.']
+  constraint: none
+- key: E16-11
+  parent: null
+  title: '[F001] Bổ sung spec lập thay đổi master (FT01-01/03/05/08) và handler MASTER_CHANGE'
+  layer: doc
+  role: DESIGN
+  labels: ['layer:doc', 'role:design', 'type:clarification']
+  spec_refs: [FT01-01, FT01-03, FT01-05, FT01-08, PERM011, PERM013, MASTER_CHANGE, G-02, E01-11, E13-04, E14-09, E14-10]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chủ thiết kế viết spec cho FT01-01 (SKU), FT01-03 (NCC), FT01-05 (thiết bị), FT01-08 (xe, tài xế): hành động, màn SCR003/005/007/008, handler MASTER_CHANGE trong decide_approval và quyền PERM011/PERM013. Hiện không epic nào có issue lập thay đổi master.
+
+    **Spec:** FT01-01, FT01-03, FT01-05, FT01-08, PERM011, PERM013, MASTER_CHANGE. Gap: G-02.
+
+    **Ghi chú:** Người trả lời: chủ thiết kế LAB-4 (DESIGN). Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E01-11, E13-04, E14-09, E14-10.
+  acceptance: ['Có spec (hành động, màn, handler, quyền) cho bốn feature master', Handler MASTER_CHANGE ghi vào bảng handler của F001 A18, Epic E01 thêm issue cho các feature này (hoặc ghi rõ ngoài R1.0 trong PREMISE), 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E01-11, E13-04, E14-09, E14-10) được mở.']
+  constraint: none
+- key: E16-12
+  parent: null
+  title: '[Design] Bổ sung screen spec SCR009, SCR016, SCR017, SCR021, SCR024'
+  layer: doc
+  role: DESIGN
+  labels: ['layer:doc', 'role:design', 'type:clarification']
+  spec_refs: [SCR009, SCR016, SCR017, SCR021, SCR024, US110, US121, US140, US142, G-04, E01-11, E03-11, E03-12, E04-03, E04-23]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chủ thiết kế viết screen spec và wireframe cho năm màn R1.0 đang chỉ có mô tả ngắn: danh mục phần tử (E..), thông điệp MSG, trạng thái UI, role.
+
+    **Spec:** SCR009, SCR016, SCR017, SCR021, SCR024, US110, US121, US140, US142. Gap: G-04.
+
+    **Ghi chú:** Người trả lời: chủ thiết kế LAB-4 (DESIGN). Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E01-11, E03-11, E03-12, E04-03, E04-23.
+  acceptance: ['Mỗi màn có danh mục phần tử, MSG, trạng thái UI và role', Mỗi màn được dẫn PERM trong bảng role, 'Issue UI tương ứng (E03-11, E03-12, E04-03, E04-23 và issue SCR009 mới) cập nhật tiêu chí', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E01-11, E03-11, E03-12, E04-03, E04-23) được mở.']
+  constraint: none
+- key: E16-13
+  parent: null
+  title: '[Design] Bổ sung screen spec SCR038 và SCR040'
+  layer: doc
+  role: DESIGN
+  labels: ['layer:doc', 'role:design', 'type:clarification']
+  spec_refs: [SCR038, SCR040, US181, US019, FT08-06, G-05, E08-27, E09-19]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chủ thiết kế viết screen spec và wireframe cho SCR038 (hàng đợi thiếu ghi chép HACCP, sổ vệ sinh) và SCR040 (hồ sơ thu hồi, đối soát): phần tử, MSG-040-*, trạng thái UI.
+
+    **Spec:** SCR038, SCR040, US181, US019, FT08-06. Gap: G-05.
+
+    **Ghi chú:** Người trả lời: chủ thiết kế LAB-4 (DESIGN). Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E08-27, E09-19.
+  acceptance: ['Mỗi màn có danh mục phần tử, MSG, trạng thái UI và role', Mỗi màn được dẫn PERM trong bảng role, 'E08-27 và E09-19 bỏ nhãn [INFERRED] và cập nhật tiêu chí', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E08-27, E09-19) được mở.']
+  constraint: none
+- key: E16-14
+  parent: null
+  title: '[Design] Chốt màn hàng đợi POD xung đột/đồng bộ trễ (US161)'
+  layer: doc
+  role: DESIGN
+  labels: ['layer:doc', 'role:design', 'type:clarification', 'constraint:offline-pod']
+  spec_refs: [US161, FR-F006-102, PERM065, SCR002, SCR028, SCR024, G-53, E06-10, E06-22, E07-38, E12-21]
+  depends_on: []
+  body: |-
+    **Mục tiêu:** Có câu trả lời cho các điểm spec còn hở bên dưới để các issue bị chặn viết được tiêu chí chấp nhận và đóng được.
+
+    **Phạm vi:** Chủ thiết kế chốt hàng đợi xung đột POD nằm ở tab SCR002, SCR028 hay SCR024, vẽ spec phần tử và sửa permissions-matrix PERM065 cho khớp.
+
+    **Spec:** US161, FR-F006-102, PERM065, SCR002, SCR028, SCR024. Gap: G-53.
+
+    **Ghi chú:** Người trả lời: chủ thiết kế LAB-4 (DESIGN). Câu trả lời ghi vào PREMISE (bảng giả định/hướng đã chốt) hoặc danh sách Q&A; không chép nội dung RFP, chỉ dẫn mã. Trong lúc chờ, các issue bên dưới chạy theo giả định tạm đã ghi ở gaps-final.
+
+    **Issue bị chặn cho tới khi có câu trả lời (hoặc đang chạy theo giả định tạm):** E06-10, E06-22, E07-38, E12-21.
+  acceptance: [Có quyết định màn chứa hàng đợi và spec phần tử/MSG, PERM065 khớp với màn đã chọn, 'E06-22, E06-10, E12-21, E07-38 cập nhật tiêu chí', 'Câu trả lời ghi vào PREMISE/Q&A kèm người trả lời và ngày; mọi issue bị chặn (E06-10, E06-22, E07-38, E12-21) được mở.']
+  constraint: offline-pod
+  why_separate: Hàng đợi xung đột chỉ phát sinh từ POD offline (đồng bộ trễ), tách riêng để thiết kế màn.
+unmapped: []

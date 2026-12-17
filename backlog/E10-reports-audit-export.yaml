@@ -1,0 +1,284 @@
+epic:
+  id: E10
+  title: 'F010 Báo cáo & audit export (P0: FT10-03, FT10-04)'
+  spec_refs:
+  - F010
+  - FT10-03
+  - FT10-04
+  - SCR044
+  - ADR-0010
+  release: R1.0
+  summary: 'Phần P0 của F010 cho R1.0: gói audit evidence export có manifest SHA-256 tái tạo được và gói
+    hồ sơ HACCP tháng, cùng màn SCR044 và tra cứu audit log. 12 báo cáo và dashboard KPI (FT10-01/02)
+    là R1.1 nên không thành issue. Chưa detail design, chia task từ kiến trúc, feature-list và screen-list.'
+issues:
+- key: E10-01
+  parent: null
+  title: '[F010] Tạo API yêu cầu audit export có kiểm quyền và Idempotency-Key'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT10-03
+  - PERM100
+  - PERM134
+  - US020
+  - FR-RPT-02
+  - SCR044
+  depends_on:
+  - E12-12
+  - E11-01
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Auditor/qa gửi yêu cầu xuất gói và nhận lại một job có trạng thái; gói chạy nền ở worker.
+    **Phạm vi:** Chỉ phần tạo yêu cầu và theo dõi trạng thái. Dựng dữ liệu, sinh file và tải nằm ở các issue sau.
+    **Spec:** FT10-03, PERM100, PERM134, US020, FR-RPT-02, SCR044
+    **Ghi chú kỹ thuật:** Job lưu ở `integration_jobs` interface AUDIT_EXPORT (data-dictionary §8.6), chạy bằng worker (ADR-0001). Danh sách tham số/loại gói của audit export CHƯA có trong spec: giả định [INFERRED] gồm khoảng ngày + entity_type/category của audit_log; xem gaps.
+    **Phụ thuộc:** E12-12, E11-01
+  acceptance:
+  - POST tạo job với tham số (loại gói, khoảng ngày, phạm vi đối tượng) hợp lệ trả 202 kèm id job; thiếu
+    Idempotency-Key trả 400, trùng key khác nội dung trả 409
+  - auditor tạo được mọi loại gói; qa chỉ tạo được gói HACCP tháng, loại khác trả 403 FORBIDDEN
+  - Mỗi yêu cầu ghi một dòng audit_log category EXPORT (người, role, tham số, correlation_id)
+  - GET trạng thái job trả QUEUED/RUNNING/SUCCEEDED/FAILED và mã lỗi, người khác không có quyền không
+    xem được
+  constraint: none
+- key: E10-02
+  parent: null
+  title: '[F010] Dựng dataset gói audit và sinh CSV, index, manifest SHA-256'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT10-03
+  - FR-RPT-02
+  - NFR-AUD-01
+  - NFR-SEC-03
+  - ADR-0009
+  - table:audit_log
+  - IF-ARCH-01
+  - ADR-0010
+  depends_on:
+  - E12-10
+  - E11-09
+  - E12-14
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Có hàm dựng dữ liệu xuất theo tham số, sắp xếp xác định, đọc từ read replica, không chứa token/chữ ký/ảnh POD gốc.
+    **Spec:** FT10-03, FR-RPT-02, NFR-AUD-01, NFR-SEC-03, ADR-0009, table:audit_log
+    **Ghi chú kỹ thuật:** Đọc theo con trỏ (keyset) trên partition tháng của audit_log; chỉ SELECT. Nguồn phụ: approvals, lot_events, delivery_reversals [INFERRED, phạm vi gói chưa chốt].
+    **Phụ thuộc:** E12-10, E11-09, E12-14
+    **Gộp thêm (E10-02):** Từ dataset sinh gói gồm các CSV, file index và manifest (tên file, kích thước, SHA-256) lưu vào S3 và file_objects.  Dùng chung thư viện manifest với IF-ARCH-01 (E11-09). Không dùng timestamp sinh file trong nội dung để giữ tính ổn định.
+  acceptance:
+  - Cùng tham số chạy hai lần cho cùng dãy dòng, cùng thứ tự (sort khóa ổn định theo occurred_at, id)
+  - 'Dataset đọc từ read replica, không ghi bảng nghiệp vụ (D8: reporting chỉ đọc)'
+  - 'Cột before/after của audit_log đã qua bộ lọc: quét dataset bằng test không thấy chuỗi token/chữ ký'
+  - Xuất 1 triệu dòng audit_log theo stream, bộ nhớ worker không tăng tuyến tính (kiểm bằng test có giới
+    hạn bộ nhớ)
+  - Manifest liệt kê mọi file của gói kèm kích thước và SHA-256; tính lại SHA-256 từng file khớp manifest
+  - Cùng tham số + cùng dữ liệu nguồn chạy hai lần cho cùng checksum từng file (manifest tái tạo được)
+  - File CSV UTF-8, ngày giờ ISO 8601 có offset, cột và thứ tự cột cố định theo schema_version ghi trong
+    index
+  - Gói lưu bằng file_objects purpose ARCHIVE_EXPORT; job SUCCEEDED chỉ khi đã đọc lại và kiểm manifest
+  constraint: none
+- key: E10-03
+  parent: null
+  title: '[F010] Tải gói audit bằng URL presigned ngắn hạn và ghi log mỗi lần tải'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT10-03
+  - PERM100
+  - PERM133
+  - NFR-AUD-01
+  - SCR044
+  depends_on:
+  - E10-02
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Người có quyền tải gói đã tạo; mỗi lần tải để lại dấu vết.
+    **Spec:** FT10-03, PERM100, PERM133, NFR-AUD-01, SCR044
+    **Phụ thuộc:** E10-02
+  acceptance:
+  - Endpoint trả URL presigned hết hạn ngắn (tham số cấu hình, mặc định [INFERRED] 5 phút); URL hết hạn
+    trả 403 từ S3
+  - Mỗi lần cấp URL ghi audit_log EXPORT (ai, gói nào, checksum manifest)
+  - Gói của người khác/không có quyền trả 403; gói chưa SUCCEEDED trả 409
+  - 'it_admin chỉ xem được trạng thái job, không tải được nội dung gói (PERM100: IT chỉ R)'
+  constraint: none
+- key: E10-04
+  parent: null
+  title: '[F010] Dựng màn SCR044 (tạo yêu cầu, danh sách gói, tải, hiển thị checksum)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR044
+  - FT10-03
+  - FT10-04
+  - PERM100
+  - US020
+  depends_on:
+  - E10-01
+  - E10-03
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Auditor và qa thao tác xuất gói trên màn SCR044 bằng tiếng Nhật.
+    **Spec:** SCR044, FT10-03, FT10-04, PERM100, US020
+    **Ghi chú kỹ thuật:** Chưa có screen spec/wireframe: giả định bố cục danh sách + form, ghi vào PREMISE nếu khác khi có spec.
+    **Phụ thuộc:** E10-01, E10-03, E12-20
+  acceptance:
+  - 'Form tạo yêu cầu theo quyền: auditor thấy mọi loại gói, qa chỉ thấy gói HACCP tháng'
+  - Danh sách gói hiển thị trạng thái job, thời điểm JST, người tạo, checksum manifest; phân trang phía
+    server
+  - Nút tải chỉ hiện với gói SUCCEEDED và đúng quyền; lỗi job hiển thị mã lỗi và thông điệp JA
+  - 'Đạt WCAG 2.2 AA mức thành phần: nhãn form, tương phản, target ≥24px (kiểm bằng axe)'
+  constraint: none
+- key: E10-05
+  parent: null
+  title: '[F010] Cung cấp API và màn xem audit log theo thực thể/người/correlation_id'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - PERM112
+  - SCR044
+  - SCR046
+  - NFR-AUD-01
+  - FT12-02
+  depends_on:
+  - E14-05
+  - E12-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Auditor xem toàn bộ audit_log; it_admin chỉ xem log xác thực và log job kỹ thuật.
+    **Spec:** PERM112, SCR044, SCR046, NFR-AUD-01, FT12-02
+    **Ghi chú kỹ thuật:** Gắn vào SCR044 (tab "ログ") và SCR046 (log job). R1.0 chỉ xem, không xuất riêng ngoài gói audit.
+    **Phụ thuộc:** E14-05, E12-10
+  acceptance:
+  - Tìm theo entity_type+entity_id, actor, khoảng thời gian, correlation_id; kết quả sắp theo occurred_at
+    giảm dần, phân trang keyset
+  - auditor thấy mọi category; it_admin chỉ thấy AUTH và INTEGRATION, category khác trả rỗng (RLS) chứ
+    không lỗi 500
+  - Không có endpoint sửa/xóa audit_log; trường before/after không lộ token
+  - Truy vấn theo correlation_id trên dataset 1 triệu dòng trả trong ≤2 giây (NFR-PERF-01 đọc)
+  constraint: none
+- key: E10-06
+  parent: null
+  title: '[F010] Gói hồ sơ HACCP tháng: CSV và PDF tiếng Nhật'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT10-04
+  - D6
+  - S1-03
+  - BL185
+  - F008-A19
+  - IF-ARCH-01
+  - PERM100
+  - FR-RPT-02
+  - FORM-HACCP-01
+  - NFR-LOC-01
+  depends_on:
+  - E10-02
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Tạo gói hồ sơ HACCP theo tháng từ dataset F008 A19, xuất PDF/CSV có manifest và lưu archive.
+    **Spec:** FT10-04, D6, S1-03, BL185, F008-A19, IF-ARCH-01, PERM100
+    **Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm tổng = các sub-issue.
+    **Phụ thuộc:** E10-02
+    **Gộp thêm (E10-06):** Chuyển JSON của F008 A19 thành các file CSV (tóm tắt reading, alarm, 逸脱, mục thiếu ghi chép, sổ vệ sinh/khách/tài xế, review ngày/tháng, rule_versions dùng).  Gọi hàm service của module quality qua index.ts công khai (ADR-0001), không đọc bảng F008 trực tiếp.
+    **Gộp thêm (E10-06):** Sinh PDF tiếng Nhật đọc được trên mọi máy, gồm trang đầu tóm tắt và các bảng theo logger × ngày.  Bố cục chính thức của hồ sơ HACCP (FORM-HACCP-01) chưa có trong spec nên bố cục là giả định; xem gaps.
+  acceptance:
+  - Gói tháng tạo được bởi qa hoặc auditor (PERM100) cho tháng bất kỳ đã qua
+  - Các sub-issue E10-06..E10-07 hoàn tất
+  - Gói xuất được khi còn mục chưa xử lý nhưng ghi rõ danh sách chưa xử lý ở trang đầu (BL185)
+  - Một CSV cho mỗi nhóm dữ liệu của A19; số dòng CSV bằng số phần tử JSON tương ứng
+  - File summary ghi unresolved_count; unresolved_count > 0 vẫn xuất được, danh sách chưa xử lý nằm ở
+    file đầu
+  - Gói chỉ có nhãn "chốt" khi MONTHLY_MANAGER_REVIEW ở trạng thái RECORDED, ngược lại nhãn "chưa chốt"
+  - Thời gian dựng dataset 1 tháng ≤30 giây trên dữ liệu cỡ 3 năm (mục tiêu [INFERRED] trong F008 A19)
+  - PDF nhúng font Nhật, mọi ký tự JA hiển thị đúng (kiểm bằng ảnh render so mẫu) ; Trang đầu có tháng,
+    tên cơ sở "Khách hàng A", unresolved_count, danh sách mục chưa xử lý, trạng thái chốt/chưa chốt ;
+    Thời điểm hiển thị JST; số reading, min/max/avg 1 chữ số thập phân ; PDF của 1 tháng dữ liệu đầy đủ
+    sinh ≤60 giây [INFERRED] và nằm trong manifest cùng CSV
+  constraint: none
+- key: E10-07
+  parent: E10-06
+  title: '[F010] Lập lịch gói HACCP tháng, đẩy archive và kiểm thử manifest'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E10
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT10-04
+  - FT11-03
+  - IF-ARCH-01
+  - ADR-0010
+  - FT10-03
+  - FR-RPT-02
+  depends_on:
+  - E10-06
+  - E11-09
+  - E11-11
+  - E10-03
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Đầu mỗi tháng hệ thống tự tạo gói tháng trước\
+    \ và đưa vào archive có manifest.\n**Spec:** FT10-04, FT11-03, IF-ARCH-01, ADR-0010\n**Phụ thuộc:**\
+    \ E10-06, E11-09, E11-11, E10-03\n**Gộp thêm (E10-07):** Chứng minh gói có thể kiểm lại độc lập và\
+    \ hỏng thì bị phát hiện.  \n"
+  acceptance:
+  - 'EventBridge Scheduler gọi worker vào ngày đầu tháng (giờ ngoài 05:00–23:00 JST), idempotent: chạy
+    lại không tạo gói trùng'
+  - Gói tạo xong được ghi archive (E11-09) và có dòng integration_jobs ARCHIVE_EXPORT SUCCEEDED
+  - Job lỗi sinh mail cảnh báo qua relay và hiện FAILED trên SCR046, không im lặng
+  - 'Test: sinh gói hai lần cùng tham số, so manifest bằng nhau'
+  - 'Test: sửa 1 byte một file trong gói rồi chạy kiểm manifest, kết quả reject và có alert'
+  - 'Test: auditor tải gói, tính SHA-256 bên ngoài hệ thống, khớp manifest'
+  - 'Test quyền: qa tạo gói audit loại khác HACCP bị 403; it_admin không tải được'
+  constraint: none
+unmapped:
+- spec: FT10-01 12 báo cáo vận hành, SCR042, PERM101
+  reason: R1.1 (PREMISE §1)
+- spec: FT10-02 Dashboard KPI 6 chỉ số, SCR043, PERM101
+  reason: R1.1 (PREMISE §1)
+- spec: BL (F010)
+  reason: LAB-4 không có BL cho F010; tiêu chí lấy từ FR-RPT-02, IF-ARCH-01, F008 BL185
+- spec: Action Index F010
+  reason: F010 không có technical-spec nên không có mã action; chỉ có F008-A19 là đầu vào

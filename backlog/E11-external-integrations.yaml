@@ -1,0 +1,588 @@
+epic:
+  id: E11
+  title: F011 Tích hợp hệ thống ngoài (ERP, IdP, bản đồ, mail relay, logger CSV, archive)
+  spec_refs:
+  - F011
+  - FT11-01
+  - FT11-02
+  - FT11-03
+  - FT11-04
+  - FT11-05
+  - ADR-0010
+  - ADR-0004
+  - ADR-0002
+  release: R1.0
+  summary: 'Khung job file/batch có checksum SHA-256 và idempotency, cộng các adapter ERP SFTP/CSV (khung
+    3 file), OIDC với IdP, bản đồ có cache, mail relay có retry, archive có manifest, và màn giám sát
+    job SCR046. Không có detail design: phần layout file ERP và claim IdP còn [Q] nên issue build theo
+    schema_version và file mẫu giả lập.'
+issues:
+- key: E11-01
+  parent: null
+  title: '[F011] Khung tích hợp file/batch: worker và hàng đợi integration_jobs'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - F011
+  - ADR-0010
+  - IF-ERP-01
+  - IF-LOG-01
+  - IF-ARCH-01
+  - IF-MAIL-01
+  - IF-MAP-01
+  - ADR-0001
+  - table:integration_jobs
+  - NFR-OPS-01
+  - FT11-01
+  depends_on:
+  - E14-06
+  - E12-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Có khung dùng chung cho mọi job tích hợp: hàng đợi, checksum, idempotency, nạp tất cả-hoặc-không, báo lỗi.
+    **Spec:** F011, ADR-0010, IF-ERP-01, IF-LOG-01, IF-ARCH-01, IF-MAIL-01, IF-MAP-01
+    **Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm tổng = các sub-issue.
+    **Phụ thuộc:** E14-06, E12-10
+    **Gộp thêm (E11-01):** Tiến trình worker (cùng image với web) lấy job từ bảng integration_jobs, chạy handler theo interface và cập nhật trạng thái.  `SELECT … FOR UPDATE SKIP LOCKED`; không thêm message broker (K6/ADR-0010). Enum interface/status theo data-dictionary §8.6 (lệch với ADR-0010: xem gaps).
+  acceptance:
+  - Các sub-issue E11-01..E11-02 hoàn tất
+  - Mọi adapter (ERP, mail, archive) chạy qua cùng khung, không tự viết hàng đợi riêng
+  - Mỗi job có correlation_id và dòng audit_log INTEGRATION cho mỗi lần đổi trạng thái
+  - Hai worker chạy song song không lấy trùng một job (test 100 job, mỗi job chạy đúng 1 lần)
+  - Trạng thái đi QUEUED → RUNNING → SUCCEEDED | FAILED | REJECTED | RETRYING; chuyển trạng thái sai thứ
+    tự bị từ chối
+  - Retry lũy tiến theo next_retry_at, vượt số lần tối đa (tham số) thì FAILED, không dừng im lặng
+  - Giới hạn concurrency job (tham số) để web không bị tranh tài nguyên; mỗi đổi trạng thái ghi audit_log
+    INTEGRATION kèm correlation_id
+  - Entrypoint worker chạy được từ cùng image với cờ khác (ADR-0001)
+  constraint: none
+- key: E11-02
+  parent: E11-01
+  title: '[F011] Nhận file, SHA-256, idempotency, nạp tất cả-hoặc-không và báo lỗi JA'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0010
+  - IF-ERP-01
+  - FR-TEMP-01
+  - table:integration_jobs
+  - table:file_objects
+  - PERM134
+  - FT11-04
+  - NFR-LOC-01
+  depends_on:
+  - E11-01
+  - E12-14
+  - E11-10
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Mọi file vào qua bước chung: lưu S3, tính\
+    \ SHA-256 phía server, kiểm checksum khai báo, kiểm idempotency, validate toàn bộ vào staging rồi\
+    \ nạp trong một transaction.\n**Spec:** ADR-0010, IF-ERP-01, FR-TEMP-01, table:integration_jobs, table:file_objects,\
+    \ PERM134\n**Ghi chú kỹ thuật:** Staging table theo job; validate nghiệp vụ trong SQL/TS trước khi\
+    \ nạp; header trường checksum hay file .sha256 chờ Q18.\n**Phụ thuộc:** E11-01, E12-14, E11-10\n**Gộp\
+    \ thêm (E11-02):** File bị reject có báo cáo lỗi (dòng, cột, mã lỗi, thông điệp JA) và người vận hành\
+    \ được báo ngay.  \n"
+  acceptance:
+  - 'Checksum khai báo lệch checksum tính ra: job REJECTED, 0 dòng vào bảng nghiệp vụ'
+  - 'Key đã SUCCEEDED với cùng nội dung: trả kết quả cũ, không nạp lại; cùng key khác nội dung: REJECTED,
+    không nạp'
+  - 'File 1.000 dòng có 1 dòng lỗi: REJECTED, 0 dòng nạp, báo cáo chỉ đúng dòng lỗi'
+  - Nạp thành công ghi lineage (integration_job_id, số dòng nguồn) trên mỗi dòng nghiệp vụ được tạo
+  - Lỗi giữa chừng khi nạp rollback toàn bộ (test chèn lỗi ở dòng 500/1000)
+  - Báo cáo lỗi lưu thành file_objects, mỗi lỗi có dòng, cột, mã lỗi ổn định, thông điệp JA
+  - Job REJECTED tạo mail tới it_admin qua hàng đợi mail (E11-10) trong ≤1 phút kể từ lúc reject
+  - Báo cáo tải được từ SCR046; file nguồn gốc không bị sửa ; Danh mục mã lỗi file nằm trong một bảng
+    hằng số, test đảm bảo mỗi mã có thông điệp JA
+  constraint: none
+- key: E11-03
+  parent: null
+  title: '[F011] Dựng AWS Transfer Family SFTP về S3 inbox/outbox và lịch batch ERP'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-01
+  - IF-ERP-01
+  - ADR-0002
+  - ADR-0010
+  depends_on:
+  - E12-22
+  - E12-13
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** ERP đẩy/nhận CSV qua managed SFTP; lịch batch kích hoạt worker.
+    **Spec:** FT11-01, IF-ERP-01, ADR-0002, ADR-0010
+    **Ghi chú kỹ thuật:** Layout file và giờ chạy đều chờ Q18/A06; Terraform tham số hóa theo biến.
+    **Phụ thuộc:** E12-22, E12-13
+  acceptance:
+  - Terraform tạo Transfer Family, user ERP xác thực bằng khóa, thư mục inbox/outbox, S3 SSE-KMS
+  - Thử đẩy file mẫu qua SFTP thấy file vào S3 inbox và sinh job QUEUED
+  - EventBridge Scheduler gọi worker theo lịch cấu hình (giờ chạy chốt theo Q18) ngoài khung 05:00–23:00
+    JST nếu khách không yêu cầu khác
+  - Kết nối SFTP phía worker timeout 60 giây, thử lại 3 lần cách 5 phút [INFERRED]; vượt thì job FAILED
+    và có alert
+  - Chỉ IP/khóa của ERP được vào (security group/policy), khóa lưu Secrets Manager
+  constraint: none
+- key: E11-04
+  parent: null
+  title: '[F011] Loader orders-YYYYMMDD.csv và bộ kiểm thử hợp đồng ERP'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-01
+  - IF-ERP-01
+  - FT04-01
+  - S3-02
+  - table:order_lines
+  - PERM041
+  - ADR-0010
+  depends_on:
+  - E11-02
+  - E14-14
+  - E11-05
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** File đơn từ ERP được kiểm schema_version và nạp thành dòng đơn, gửi lại cùng file không tạo trùng.
+    **Spec:** FT11-01, IF-ERP-01, FT04-01, S3-02, table:order_lines, PERM041
+    **Ghi chú kỹ thuật:** Layout thật chưa có [Q18, A06]: adapter theo schema_version, build bằng fixture `delivery-orders.csv`-dạng giả lập. Hướng ERP → Product B là [INFERRED] (architecture ghi [Q]). Trạng thái dòng đơn sau nạp: CREATED rồi VALIDATED theo F004 A2/A3 (epic F004).
+    **Phụ thuộc:** E11-02, E14-14, E11-05
+    **Gộp thêm (E11-04):** Chứng minh các luật reject/idempotency của ERP trước khi có file thật.  Fixture lưu trong repo ở dạng giả lập, không chép dữ liệu thật của khách.
+  acceptance:
+  - 'Cột ứng viên order_id, customer_id, requested_date, delivery_term, sku_id, qty được ánh xạ; sai kiểu/thiếu
+    cột bắt buộc: REJECTED có số dòng'
+  - 'Mã khách/SKU không có trong master: REJECTED cả file (không nạp dở)'
+  - Khóa nghiệp vụ order_id + dòng lưu vào order_lines.erp_ref; nạp lần hai cùng khóa không tạo dòng mới
+  - proposed_lot không nhận từ ERP; lô do hệ thống tự phân bổ
+  - Chạy được trên file mẫu giả lập 1.000 dòng, kết quả đúng với bộ kiểm thử hợp đồng E11-04
+  - Ca checksum sai, checksum đúng, key trùng cùng nội dung, key trùng khác nội dung, schema_version lạ
+    đều cho kết quả đúng IF-ERP-01
+  - 'Ca 1.000 dòng 1 dòng sai SKU: REJECTED, 0 dòng nạp, báo cáo đúng dòng'
+  - 'Sửa 1 byte sau khi tính checksum: REJECTED ; Chạy trong CI trên DB trống, không cần mạng ngoài'
+  constraint: none
+- key: E11-05
+  parent: null
+  title: '[F011] File inbound và inventory-result với ERP (đích nạp và nội dung chờ làm rõ)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-01
+  - IF-ERP-01
+  - FR-REC-01
+  - FT02-01
+  - IF-ARCH-01
+  - ADR-0010
+  depends_on:
+  - E11-02
+  - E11-01
+  - E11-03
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** File inbound từ ERP được nhận, kiểm checksum/schema và lưu có kiểm soát; đích nghiệp vụ được chốt trước khi nạp.
+    **Spec:** FT11-01, IF-ERP-01, FR-REC-01, FT02-01
+    **Ghi chú kỹ thuật:** Toàn bộ cột là [Q] (architecture IF-ERP-01 bảng 3 file). Không có bảng đích appointment ở R1.0. Xem gaps (clarify-issue).
+    **Phụ thuộc:** E11-02, E11-01, E11-03
+    **Gộp thêm (E11-05):** Hằng ngày sinh file kết quả tồn/xuất theo SKU–lô, kiểm lại checksum rồi đặt vào SFTP outbox.  Nội dung cột là [Q] (FIG-016 chỉ nhắc 売上連携/納品情報 sang 会計). Interface enum ERP_SHIPMENT_OUT không khớp tên file inventory-result: xem gaps.
+  acceptance:
+  - File qua khung E11-02 (checksum, idempotency, reject cả file) và job hiển thị record_count trên SCR046
+  - Có quyết định bằng văn bản (ghi PREMISE) về đích nạp ở R1.0, vì lịch hẹn nhập FT02-01 là R1.1
+  - 'Nếu chọn "chỉ lưu staging": dữ liệu giữ trong bảng staging có TTL, không đụng receipts/lots'
+  - Cột thật theo file mẫu của khách; thiếu file mẫu thì issue dừng ở trạng thái chờ, không tự bịa cột
+  - File CSV UTF-8 có schema_version, idempotency key, checksum; ngày giờ ISO 8601
+  - Sinh xong đọc lại và tính SHA-256, lệch thì không đặt vào outbox, job FAILED và alert
+  - Chạy lại cùng ngày không tạo file thứ hai (idempotent theo key)
+  - Số dòng file khớp truy vấn nguồn (tồn theo SKU–lô); khớp trên dữ liệu thử 12 SKU
+  constraint: none
+- key: E11-06
+  parent: null
+  title: '[F011] OIDC client (code + PKCE) và kiểm thử với IdP giả'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-02
+  - IF-IDP-01
+  - NFR-SEC-01
+  - ADR-0004
+  - PERM001
+  - SCR001
+  depends_on:
+  - E12-01
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Người dùng đăng nhập qua IdP của Khách hàng\
+    \ A bằng OIDC; không lưu mật khẩu.\n**Spec:** FT11-02, IF-IDP-01, NFR-SEC-01, ADR-0004, PERM001, SCR001\n\
+    **Ghi chú kỹ thuật:** Thư viện openid-client hoặc Auth.js (ADR-0004 §2.1). Cấu hình IdP (issuer, client\
+    \ id/secret) lấy từ Secrets Manager. Phần phiên, idle timeout, MFA thuộc E12.\n**Phụ thuộc:** E12-01\n\
+    **Gộp thêm (E11-06):** Bảo đảm luồng đăng nhập và các nhánh lỗi chạy tự động trước khi có IdP thật.\
+    \  \n"
+  acceptance:
+  - 'Luồng code + PKCE chạy đúng: state và nonce được sinh, kiểm khi callback; sai state hoặc nonce trả
+    lỗi và không tạo phiên'
+  - ID token kiểm iss, aud, exp, nonce, chữ ký theo JWKS (cache có làm mới khi gặp kid lạ)
+  - 'Chưa đăng nhập (401): chuyển tới IdP rồi quay lại URL ban đầu sau khi đăng nhập'
+  - 'Token hết hạn: request tiếp theo bị chuyển về IdP, không có phiên sống quá TTL (IF-IDP-01)'
+  - Không có mật khẩu hay token nào ghi vào log
+  - IdP giả (container OIDC) chạy trong CI; đăng nhập thành công tạo phiên đúng
+  - 'Các ca: sai state, sai nonce, token hết hạn, chữ ký sai, kid xoay vòng, user không có role (403)'
+  - Cùng bộ ca chạy lại được trên IdP sandbox của khách khi có (cấu hình theo biến môi trường)
+  constraint: none
+- key: E11-07
+  parent: null
+  title: '[F011] Ánh xạ sub → users và xử lý user chưa được gán role'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-02
+  - IF-IDP-01
+  - PERM001
+  - table:users
+  - table:user_roles
+  depends_on:
+  - E11-06
+  - E14-04
+  - E12-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Đăng nhập lần đầu tạo bản ghi users theo (issuer, sub); chỉ người đã có role mới dùng được hệ thống.
+    **Spec:** FT11-02, IF-IDP-01, PERM001, table:users, table:user_roles
+    **Ghi chú kỹ thuật:** Ánh xạ claim IdP → user/role còn [Q19]: giả định chỉ dùng sub, display_name, email; role do it_admin gán trong hệ thống (ADR-0004 §2.2). Có tạo sẵn user trước lần đăng nhập đầu hay không: xem gaps.
+    **Phụ thuộc:** E11-06, E14-04, E12-10
+  acceptance:
+  - users có UK (oidc_issuer, oidc_subject); đăng nhập lặp cập nhật last_login_at, không tạo bản ghi mới
+  - 'User không có role nào trong user_roles: 403 với thông điệp 「ログイン権限がありません」, không tự cấp role'
+  - User ở trạng thái SUSPENDED/RETIRED không đăng nhập được
+  - 'Ghi audit_log AUTH: LOGIN, LOGIN_FAILED (kèm lý do), LOGOUT'
+  constraint: none
+- key: E11-08
+  parent: null
+  title: '[F011] Làm rõ vị trí và hình thức kho archive (S3 trong tài khoản hay hệ thống ngoài)'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-03
+  - IF-ARCH-01
+  - ADR-0002
+  depends_on: []
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Chốt archive là bucket S3 Object Lock trong tài khoản Khách hàng A hay kho ngoài, trước khi build E11-09.
+    **Spec:** FT11-03, IF-ARCH-01, ADR-0002
+    **Ghi chú kỹ thuật:** Architecture vẽ "Kho archive" là hệ thống ngoài, ADR-0002 nói bucket archive S3 Object Lock. Hai tài liệu không thống nhất (xem gaps).
+    **Phụ thuộc:** không có
+  acceptance:
+  - Có câu trả lời của Khách hàng A bằng văn bản, ghi vào PREMISE/ADR-0010
+  - 'Nếu kho ngoài: có giao thức, thông số xác thực và định dạng nhận; nếu S3: xác nhận bucket/Object
+    Lock mode'
+  - E11-09 và E12-13 cập nhật theo kết luận
+  constraint: none
+- key: E11-09
+  parent: null
+  title: '[F011] Archive writer có manifest SHA-256 và job kiểm lại manifest'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-03
+  - IF-ARCH-01
+  - ADR-0010
+  - FR-RPT-02
+  - NFR-AUD-01
+  depends_on:
+  - E11-01
+  - E11-08
+  - E12-14
+  - E12-13
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Thư viện dùng chung cho audit export và gói\
+    \ HACCP: ghi gói vào archive, đọc lại, kiểm manifest, rồi mới đánh dấu phát hành.\n**Spec:** FT11-03,\
+    \ IF-ARCH-01, ADR-0010, FR-RPT-02\n**Ghi chú kỹ thuật:** Sinh nội dung PDF/CSV thuộc F010; issue này\
+    \ chỉ lo ghi, manifest, kiểm lại.\n**Phụ thuộc:** E11-01, E11-08, E12-14, E12-13\n**Gộp thêm (E11-09):**\
+    \ Gói archive cũ vẫn kiểm lại được; sai checksum được phát hiện chủ động.  \n"
+  acceptance:
+  - Manifest có tên file, kích thước, SHA-256 từng file; cùng tham số + cùng dữ liệu cho cùng checksum
+  - Sau khi ghi, đọc lại từng file và so SHA-256; lệch thì không phát hành, job FAILED, có alert
+  - 'Gói đã phát hành bị ghi đè hoặc xóa bị từ chối (Object Lock): thử xóa trong test báo lỗi'
+  - Mỗi gói có dòng integration_jobs ARCHIVE_EXPORT và dòng audit_log EXPORT
+  - Lệnh/endpoint verify nhận id gói và trả khớp/không khớp từng file
+  - Job hằng tháng kiểm mẫu ngẫu nhiên (tham số, mặc định [INFERRED] 5% gói); lệch tạo alert và đánh dấu
+    gói cần tạo lại
+  - Gói bị đánh dấu không còn được cấp URL tải cho tới khi tạo lại
+  constraint: none
+- key: E11-10
+  parent: null
+  title: '[F011] Hàng đợi mail và mẫu mail tiếng Nhật'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-04
+  - IF-MAIL-01
+  - ADR-0010
+  - NFR-OPS-01
+  - FT08-03
+  - FT01-06
+  - NFR-LOC-01
+  depends_on:
+  - E11-01
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Các module gọi một hàm enqueue để gửi mail; không module nào gọi SMTP trực tiếp.
+    **Spec:** FT11-04, IF-MAIL-01, ADR-0010, NFR-OPS-01
+    **Phụ thuộc:** E11-01
+    **Gộp thêm (E11-10):** Ba loại thông báo có mẫu nội dung JA, không chứa dữ liệu nhạy cảm.  Mẫu mail chưa có trong spec ("Còn thiếu" ở architecture); văn bản là đề xuất đầu tiên cần BrSE/khách duyệt.
+  acceptance:
+  - Hàm enqueue nhận loại, người nhận (user_id), tham số mẫu, idempotency key; trùng key trả job cũ, không
+    gửi lại
+  - Tạo integration_jobs interface MAIL_NOTIFY QUEUED với correlation_id
+  - 'Người nhận không có email: job FAILED có mã lỗi rõ, không bị bỏ qua'
+  - Không có đường gửi SMS ở bất kỳ nhánh nào (IF-MAIL-01)
+  - 'Có mẫu cho: alarm gần/quá SLA 15 phút, có yêu cầu duyệt chờ, kết quả job tích hợp (thành công/REJECTED/FAILED)'
+  - Mẫu có liên kết vào màn tương ứng bằng đường dẫn tương đối cấu hình, không chứa URL môi trường trong
+    repo
+  - Không có token, chữ ký, ảnh trong nội dung; test quét mẫu
+  - Khách hàng A duyệt văn bản mẫu (ghi nhận bằng văn bản)
+  constraint: none
+- key: E11-11
+  parent: null
+  title: '[F011] Mail sender qua SMTP relay: TLS, timeout, retry lũy tiến, FAILED có alert'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-04
+  - IF-MAIL-01
+  - ADR-0010
+  - PERM111
+  depends_on:
+  - E11-10
+  - E12-13
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mail gửi qua relay doanh nghiệp của khách, lỗi thì thử lại, quá số lần thì báo thấy được.
+    **Spec:** FT11-04, IF-MAIL-01, ADR-0010, PERM111
+    **Ghi chú kỹ thuật:** Máy chủ relay và cách xác thực chờ Q19/A08.
+    **Phụ thuộc:** E11-10, E12-13
+  acceptance:
+  - Gửi qua SMTP/TLS cổng 587, timeout 10 giây [INFERRED], thông tin xác thực lấy từ Secrets Manager
+  - 'Tắt relay giả lập: job chuyển RETRYING theo backoff rồi FAILED sau N lần, hiện trên SCR046 và có
+    alert kèm correlation_id'
+  - Lỗi gửi không làm lỗi giao dịch nghiệp vụ gốc (alarm vẫn được tạo)
+  - Test với relay giả (MailHog) nhận đúng nội dung UTF-8 tiếng Nhật
+  constraint: none
+- key: E11-12
+  parent: null
+  title: '[F011] Adapter bản đồ, cache travel_times và hàm kiểm estimate quá hạn'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  - constraint:driver-hours-2024
+  spec_refs:
+  - FT11-05
+  - IF-MAP-01
+  - ADR-0010
+  - FR-SCH-01
+  - table:travel_times
+  - SCR028
+  - ADR-0008
+  - FR-SCH-04
+  - Q13
+  depends_on:
+  - E12-13
+  - E14-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Module routing lấy thời gian di chuyển qua một interface, nhà cung cấp thay được.
+    **Spec:** FT11-05, IF-MAP-01, ADR-0010, FR-SCH-01
+    **Ghi chú kỹ thuật:** Nhà cung cấp bản đồ chờ Q01 (license). Viết adapter giả trước, adapter thật khi Q01 chốt.
+    **Phụ thuộc:** E12-13, E14-10
+    **Gộp thêm (E11-12):** Cache 24 giờ trong PostgreSQL; khi bản đồ lỗi dùng cache và báo là ước lượng.  Ý nghĩa chính xác của "24 giờ" chờ Q13 (cache hạn 24h hay estimate cũ hơn 24h): tham số hóa ttl.
+    **Gộp thêm (E11-12):** publish_route (F007) hỏi được tuyến có dùng thời gian di chuyển quá hạn hay không.  Phần gọi trong publish_route thuộc epic F007; issue này chỉ cung cấp hàm.
+  acceptance:
+  - Interface TravelTimeProvider trả thời gian theo (điểm đi, điểm đến, khung giờ) và gọi theo batch ma
+    trận
+  - Timeout 5 giây [INFERRED], retry 1 lần; lỗi/timeout trả dấu hiệu để lớp cache xử lý, không ném lỗi
+    lên UI
+  - API key và endpoint lấy từ Secrets Manager; không có trong source
+  - 'Test với nhà cung cấp giả: 3 kịch bản (thành công, chậm 10 giây, lỗi 5xx)'
+  - Khóa cache = (điểm đi, điểm đến, khung giờ); cache còn hạn thì không gọi nhà cung cấp
+  - 'Lỗi/timeout: dùng cache còn hạn, API trả cờ STALE/推定値 để SCR028 hiển thị'
+  - 'Không có cache: trả trạng thái "cần nhập tay" kèm lý do bắt buộc ghi nhận (điều phối nhập tay có
+    lý do)'
+  - 'Mỗi dòng cache có fetched_at, provider, ttl; làm mới ghi đè theo UPSERT ; Hàm DB/service trả danh
+    sách đoạn tuyến có estimate cũ hơn ngưỡng (tham số, mặc định 24 giờ) cho một route ; Khi ngưỡng bị
+    vượt hàm trả mã lỗi ổn định cho F007 map sang 422; không tự publish hay bỏ qua ; Test hai trường hợp:
+    estimate 23h59 (qua) và 24h01 (bị chặn), tham số đổi được không cần deploy'
+  constraint: driver-hours-2024
+- key: E11-13
+  parent: null
+  title: '[F011] API giám sát job: danh sách, chi tiết, chạy lại (PERM111)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT11-01
+  - FT11-04
+  - FT11-05
+  - PERM111
+  - SCR046
+  depends_on:
+  - E11-01
+  - E12-03
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** it_admin xem và chạy lại job tích hợp; auditor chỉ xem.
+    **Spec:** FT11-01, FT11-04, FT11-05, PERM111, SCR046
+    **Phụ thuộc:** E11-01, E12-03
+  acceptance:
+  - Danh sách lọc theo interface, status, khoảng thời gian; phân trang phía server
+  - Chi tiết trả attempt_count, error_code, error_detail, record_count, link báo cáo lỗi, correlation_id
+  - Chạy lại chỉ cho job FAILED hoặc RETRYING; REJECTED yêu cầu file mới (không chạy lại cùng file), thao
+    tác ghi audit_log INTEGRATION
+  - auditor gọi chạy lại bị 403; mọi role khác không truy cập được
+  constraint: none
+- key: E11-14
+  parent: null
+  title: '[F011] Dựng màn SCR046 giám sát job tích hợp'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E11
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR046
+  - PERM111
+  - FT11-01
+  - FT11-04
+  - FT11-05
+  depends_on:
+  - E11-13
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** it_admin theo dõi và xử lý job ERP, mail, bản đồ, archive trên một màn.
+    **Spec:** SCR046, PERM111, FT11-01, FT11-04, FT11-05
+    **Phụ thuộc:** E11-13, E12-20
+  acceptance:
+  - Danh sách job với trạng thái nổi bật không chỉ bằng màu, bộ lọc interface/status/ngày, thời điểm JST
+  - Chi tiết job hiển thị lỗi, tải báo cáo lỗi, nút chạy lại đúng điều kiện và đúng quyền
+  - Có lối sang SCR021 (đơn) theo flow
+  - Đạt kiểm tra axe không lỗi mức nghiêm trọng
+  constraint: none
+- key: E11-15
+  parent: null
+  title: '[F011] Gắn import CSV logger vào khung file (presigned, SHA-256, SCR046)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E11
+  - release:R1.0
+  - constraint:temp-zones
+  - no-detail-design
+  spec_refs:
+  - IF-LOG-01
+  - FT08-01
+  - ADR-0010
+  - FR-TEMP-01
+  - SCR035
+  - SCR046
+  depends_on:
+  - E11-02
+  - E12-14
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Upload CSV logger dùng chung cơ chế file/hash của khung tích hợp và hiện được trên màn giám sát, phần parse/alarm vẫn thuộc F008.
+    **Spec:** IF-LOG-01, FT08-01, ADR-0010, FR-TEMP-01, SCR035, SCR046
+    **Ghi chú kỹ thuật:** F008 A1 hiện dùng file_objects + logger_imports mà không dùng integration_jobs; xem gaps để thống nhất.
+    **Phụ thuộc:** E11-02, E12-14
+  acceptance:
+  - Upload qua presigned URL; SHA-256 tính phía server trên nội dung file; lưu file_objects purpose LOGGER_CSV
+  - Cùng SHA-256 đã COMMITTED trả LOGGER_FILE_DUPLICATE (409) trỏ lần nhập trước, không tạo job mới
+  - Import logger xuất hiện trong danh sách SCR046 với trạng thái tương ứng logger_imports
+  - Không có kết nối trực tiếp tới logger (chỉ file); điểm mở rộng ingest_temperature_readings(job_id,
+    rows) được khai báo cho OP-1 nhưng chưa dùng
+  constraint: temp-zones
+  why_separate: File logger là nguồn dữ liệu đánh giá dải nhiệt; sai hash/trùng file làm nhiễu alarm 3
+    dải nhiệt. Tách để F008 chỉ lo parse và alarm.
+unmapped:
+- spec: FT11-01 hướng thật và cột thật của 3 file ERP
+  reason: Layout chờ Q18/A06; issue E11-04..E11-05 build theo schema_version và file mẫu giả lập
+- spec: OP-1 logger IoT
+  reason: Option ngoài phạm vi (PREMISE §1); chỉ chừa hàm ingest
+- spec: BL (F011)
+  reason: LAB-4 không có BL cho F011; tiêu chí lấy từ IF-* và ADR-0010
+- spec: Action Index F011
+  reason: F011 không có technical-spec nên không có mã action
+- spec: Màn SCR001 giao diện đăng nhập
+  reason: Phần UI SCR001 nằm trong issue app shell E12-20; E11 chỉ lo luồng OIDC phía server

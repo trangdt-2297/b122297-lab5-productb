@@ -1,0 +1,910 @@
+epic:
+  id: E02
+  title: F002 Nhập hàng & kiểm hàng (SCR012 trên HT), tạo lô, duyệt đổi loại hạn, sửa thuộc tính lô
+  spec_refs:
+  - F002
+  - SCR012
+  - ADR-0003
+  - ADR-0004
+  - ADR-0006
+  - ADR-0009
+  release: R1.0
+  summary: 'Nhân viên kho kiểm từng dòng nhập trên handheld online: kiểm trường bắt buộc, nhiệt độ theo
+    version TEMP, hạn 賞味期限/消費期限, truy xuất gạo/bò, ảnh có SHA-256; tạo lô bất biến, cách ly khi lệch dải
+    hoặc sai truy xuất, chờ duyệt khi đổi loại hạn. Có thêm luồng sửa thuộc tính lô có duyệt (giá trị
+    gốc không ghi đè). Phần schema thuộc E14.'
+issues:
+- key: E02-01
+  parent: null
+  title: '[F002] Hàm evaluate-temperature (ALG-020) so nhiệt theo cờ biên và làm tròn 0,1'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - F002-ALG-020
+  - F002-BL025
+  - F001-BL009
+  - FR-203
+  - FR-402
+  - BR-TEMP-02
+  - ADR-0006
+  - SC-021
+  depends_on: []
+  body: |
+    **Mục tiêu:** Một hàm thuần TS dùng chung client và server (F002 A3/A4, E01 SCR010 ví dụ biên, F005, F008) trả `{rounded, ok, min, max, version_id}` cho một giá trị nhiệt, một dải và params TEMP.
+    **Phạm vi:** Làm tròn 0,1 half-away-from-zero (khớp `numeric(4,1)` của Postgres) với epsilon chống sai số float, `-0,0` chuẩn hóa thành `0,0`; so từng biên theo cờ inclusive; biên null là mở (FROZEN không có min). Đây là định nghĩa duy nhất của quy tắc so nhiệt (F001 BL009). Ngưỡng là chính sách công ty. Không có: gọi DB, chọn version (E01-07).
+    **Spec:** ALG-020, BL025, F001 BL009; ADR-0006 (bảng biên).
+    **Ghi chú kỹ thuật:** `src/modules/quality/evaluate-temperature.ts` (từ `temperature-check.ts`); ví dụ CHILLED [0,5] bao gồm: 5.0 ok, 5.04 thành 5.0 ok, 5.05 thành 5.1 NG, -0.04 thành 0.0 ok, -0.05 thành -0.1 NG; FROZEN max -18 bao gồm: -18.0 ok, -17.95 thành -18.0 ok, -17.94 thành -17.9 NG.
+    **Phụ thuộc:** không.
+  acceptance:
+  - Bảng 10 ví dụ biên ở trên cho đúng rounded và ok (SC-021).
+  - 'Biên loại trừ (inclusive=false) được test: giá trị đúng bằng biên bị NG.'
+  - 'FROZEN không có cận dưới: -40.0 vẫn ok.'
+  - Kết quả của bản TS khớp bản làm tròn numeric(4,1) của Postgres trên cùng bộ giá trị (test đối chiếu).
+  - Không phụ thuộc DB nên chạy được ở client.
+  constraint: temp-zones
+  why_separate: Ngưỡng 3 dải nhiệt có bẫy biên và làm tròn; là định nghĩa dùng chung nhiều feature nên
+    cần test riêng.
+- key: E02-02
+  parent: null
+  title: '[F002] Hàm validate-beef-individual-id (ALG-021), mã bò 10 số không đệm'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - constraint:traceability-legal
+  - priority:P0
+  spec_refs:
+  - F002-ALG-021
+  - F002-BL027
+  - F002-D025
+  - F009-BL192
+  - FR-206
+  - FR-207
+  - BR-TRACE-02
+  - SC-023
+  - PREMISE-G7
+  depends_on: []
+  body: |
+    **Mục tiêu:** Hàm thuần kiểm mã cá thể bò dùng chung cho A3, A4, A7.
+    **Phạm vi:** Chỉ hai phép chuẩn hóa: trim và đổi số toàn góc ０-９ sang nửa góc. Rỗng thì `REQUIRED`; đúng `^[0-9]{10}$` thì ok; còn lại trả `{ok:false, normalized, digits_count, reason}` với `WRONG_LENGTH` (chỉ gồm số) hoặc `NON_DIGIT`. Không đệm 0 (lpad), không bỏ dấu 「-」, không bỏ khoảng trắng giữa, không cắt bớt. Mã bò 9 số không bao giờ được 'sửa hộ'.
+    **Spec:** ALG-021, BL027, D025; quy tắc lane bò do F009 BL192 làm chủ.
+    **Ghi chú kỹ thuật:** `src/modules/traceability/validate-beef-individual-id.ts`; trả `digits_count` cho chi tiết 業務確認.
+    **Phụ thuộc:** không.
+  acceptance:
+  - 1234567890 ok; 123456789 trả WRONG_LENGTH, digits_count 9, không có đường nào sinh ra 0123456789 hay
+    1234567890 (SC-023).
+  - Mã toàn góc １２３４５６７８９０ được đổi thành 1234567890 và ok.
+  - Mã có chữ hoặc dấu gạch (123-456-7890) trả NON_DIGIT và giữ nguyên chuỗi gốc.
+  - Chuỗi rỗng hoặc toàn khoảng trắng trả REQUIRED.
+  - Test grep đảm bảo không có lpad/padStart trong module này.
+  constraint: traceability-legal
+  why_separate: Truy xuất bò là luật bắt buộc; bẫy mã 9 số không đệm 0 cần test riêng.
+- key: E02-03
+  parent: null
+  title: '[F002] ALG-023: trường bắt buộc, định dạng, số lượng, bao bì, khung inbound-decision'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - priority:P0
+  spec_refs:
+  - F002-ALG-023
+  - BL020
+  - BL021
+  - BL029
+  - BL033
+  - BL034
+  - BL035
+  - D024
+  - SC-020
+  - BL022
+  - BL023
+  - BL024
+  - BL025
+  - BL026
+  - BL027
+  - BL028
+  - FR-202
+  - FR-204
+  - FR-207
+  - FR-402
+  depends_on: []
+  body: |
+    **Mục tiêu:** Phần kiểm trường của ALG-023: trả tất cả trường thiếu/sai trong một lần.
+    **Phạm vi:** BL020 (P0: NCC, SKU, vị trí, số lượng, lô NCC, ngày SX, loại hạn, hạn, nhiệt thực đo, bao bì, ảnh ≥1; lane nội bộ BL029 ghi mã NCC + lô NCC); BL021 (mỗi trường thiếu một `details[]` với `REQUIRED_FIELD`, 422 `VALIDATION_FAILED`); BL033 (qty > 0, số chữ số thập phân ≤ `unit_decimals`); BL034 phần ngày (ngày SX ≤ ngày nhận JST, hạn > ngày SX); BL035 (bao bì ∈ GOOD, OUTER_DAMAGED, WET_DIRTY, OTHER; khác GOOD thì `package_note` bắt buộc, chỉ ghi nhận, không tự cách ly ở R1.0); `measured_temp_c` trong −50,0..60,0 (ngoài khoảng `TEMP_VALUE_OUT_OF_RANGE`); chuẩn hóa NFKC, trim, số toàn góc.
+    **Spec:** BL020, BL021, BL033, BL034, BL035, D024 (ngày SX bắt buộc [INFERRED]).
+    **Ghi chú kỹ thuật:** photo ≥1 và ≤5 (BL032).
+    **Phụ thuộc:** không.
+    ---
+    **Gộp thêm — [F002] Hàm inbound-decision (ALG-023) quyết định kết quả một dòng nhập (cha):**
+    **Mục tiêu:** Hàm thuần `evaluateInbound(body, refs, tempRule, today)` dùng cho A3 (dry-run) và A4, trả `outcome` ∈ READY, BLOCKED, QUARANTINE_REQUIRED, APPROVAL_REQUIRED cùng `issues`, `quarantine_reasons`, `lot_location_code`, `warnings`. Issue cha, không tự chấm; làm qua ba issue con.
+    **Phạm vi:** bảng quyết định ở functional-spec mục 5; thứ tự đánh giá theo pseudocode ALG-023.
+    **Spec:** ALG-023.
+    **Ghi chú kỹ thuật:** `src/modules/inbound/inbound-decision.ts` (từ `inbound-validation.ts`); dùng ALG-020 (E02-01) và ALG-021 (E02-02).
+  acceptance:
+  - Body thiếu 6 trường trả details.length = 6 (SC-020).
+  - qty = 0, qty âm, qty 1.5 với SKU unit_decimals=0 đều lỗi.
+  - Ngày SX ở tương lai hoặc hạn ≤ ngày SX bị chặn kèm đúng mã.
+  - Bao bì OUTER_DAMAGED không kèm package_note bị lỗi; GOOD thì không bắt buộc.
+  - Nhiệt 61,0 và -51,0 trả TEMP_VALUE_OUT_OF_RANGE.
+  constraint: none
+  why_separate: ''
+- key: E02-04
+  parent: null
+  title: '[F002] ALG-023: vị trí cùng dải, 消費期限 chặn cứng, 賞味期限 cảnh báo, đổi loại hạn'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - F002-ALG-023
+  - BL022
+  - BL023
+  - BL024
+  - BL034
+  - D021
+  - D022
+  - BR-EXP-01
+  - BR-EXP-02
+  - BR-TEMP-02
+  depends_on:
+  - E02-03
+  body: |
+    **Mục tiêu:** Phần hạn và vị trí của ALG-023 theo đúng bẫy 賞味期限 khác 消費期限.
+    **Phạm vi:** vị trí khác dải SKU thì BLOCKED `LOCATION_BAND_MISMATCH` (BL024); `USE_BY` (消費期限) có hạn ≤ hôm nay thì BLOCKED `USE_BY_EXPIRED_ON_ARRIVAL` (chặn cứng, D022, không tạo lô); `BEST_BEFORE` (賞味期限) ≤ hôm nay mà chưa `best_before_passed_acknowledged` thì `BEST_BEFORE_PASSED_ACK_REQUIRED`, đã tích thì cho qua; loại hạn khác master SKU thì `APPROVAL_REQUIRED` (BL022, bắt buộc `expiry_type_change_reason`); loại hạn do người chọn lưu trên lô, hệ thống không suy từ tên SKU (BL023).
+    **Spec:** BL022, BL023, BL024, BL034, D021, D022.
+    **Ghi chú kỹ thuật:** so ngày theo JST; nhãn ô hạn do UI đổi theo loại (E02-16).
+    **Phụ thuộc:** E02-03.
+  acceptance:
+  - 'USE_BY với hạn bằng hôm nay: BLOCKED, ack không giúp được.'
+  - 'BEST_BEFORE hạn hôm qua: không ack thì BEST_BEFORE_PASSED_ACK_REQUIRED; có ack thì qua, kèm warning.'
+  - 'Vị trí C-xx cho SKU FROZEN: LOCATION_BAND_MISMATCH.'
+  - 'expiry_type khác master mà thiếu lý do: lỗi; đủ lý do: outcome APPROVAL_REQUIRED.'
+  - Test không suy loại hạn từ tên SKU.
+  constraint: expiry-rules
+  why_separate: Chỉ 消費期限 là hard stop còn 賞味期限 chỉ cảnh báo và xác nhận; bẫy cần bảng test riêng.
+- key: E02-05
+  parent: null
+  title: '[F002] ALG-023: nhiệt lệch dải, truy xuất sai, xác nhận cách ly và lô_status'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - constraint:temp-zones
+  - constraint:traceability-legal
+  - priority:P0
+  spec_refs:
+  - F002-ALG-023
+  - BL025
+  - BL026
+  - BL027
+  - BL028
+  - F009-BL191
+  - F009-BL192
+  - US002
+  - US018
+  - BR-TRACE-01
+  - BR-TRACE-02
+  depends_on:
+  - E02-01
+  - E02-02
+  - E02-04
+  body: |
+    **Mục tiêu:** Phần cuối của ALG-023: gom `quarantine_reasons`, yêu cầu xác nhận, và quyết định `lot_status`.
+    **Phạm vi:** lane BEEF mà ALG-021 không ok thì thêm `TRACE_BEEF_ID`; lane RICE thiếu 産地 hoặc 取引記録番号 thì `TRACE_RICE_FIELDS`; nhiệt NG theo ALG-020 thì `TEMP_OUT_OF_BAND`; có TRACE_* mà chưa `trace_review_acknowledged` thì QUARANTINE_REQUIRED với `TRACE_REVIEW_CONFIRM_REQUIRED`; có TEMP_OUT_OF_BAND mà chưa `quarantine_acknowledged` thì `TEMP_OUT_OF_BAND_CONFIRM_REQUIRED`; đủ xác nhận thì `lot_status='quarantine'` và vị trí lô là vị trí cách ly cùng dải (AMBIENT dùng A-Q-01); không có xác nhận mà không lệch thì READY `available`. Ngưỡng nhiệt là chính sách công ty; truy xuất bắt buộc luật chỉ với gạo và bò.
+    **Spec:** BL025-BL028, D023 (khu cách ly AMBIENT).
+    **Ghi chú kỹ thuật:** lệch dải không có đường thả tự động (BL026); `QUARANTINE_LOCATION_MISSING` xử lý ở E02-10.
+    **Phụ thuộc:** E02-01, E02-02, E02-04.
+  acceptance:
+  - 'CHI-002 7,0℃ không ack: QUARANTINE_REQUIRED với TEMP_OUT_OF_BAND_CONFIRM_REQUIRED; có ack: READY,
+    lot_status quarantine (US002).'
+  - 'Mã bò 9 số: TRACE_REVIEW_CONFIRM_REQUIRED, details nêu BEEF_ID_INVALID kèm digits_count; có ack:
+    quarantine, trường mã chính thức để trống.'
+  - 'Lane gạo thiếu 取引記録番号: RICE_TRACE_FIELDS_MISSING; lane INTERNAL không bao giờ bị trace review.'
+  - Dòng bị cả nhiệt lẫn truy xuất lệch cần cả hai xác nhận.
+  - 'Hàng đạt hết: READY available, không có quarantine_reasons.'
+  constraint: temp-zones
+  why_separate: Gom hai bẫy nghiệp vụ (nhiệt theo dải và truy xuất luật gạo/bò) vào một bảng quyết định.
+- key: E02-06
+  parent: null
+  title: '[F002] API đọc: dữ liệu tham chiếu A1 và danh sách dòng đã kiểm A5'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - F002-A1
+  - FR-001
+  - FR-002
+  - FR-101
+  - BL024
+  - SCR012
+  - F002-A5
+  - FR-205
+  depends_on:
+  - E01-07
+  - E02-09
+  body: |
+    **Mục tiêu:** `GET /api/inbound/reference` trả suppliers, skus (temp_band, expiry_type, trace_lane, unit_decimals), locations (temp_band, is_quarantine), `quarantine_location_by_band`, `temp_rule`, `package_conditions` cho HT, cache 10 phút ở trang.
+    **Phạm vi:** `temp_rule` lấy qua ALG-001 chỉ để hiển thị (A3/A4 luôn tự tính lại ở server); bỏ `approvers` của prototype (không chọn người duyệt trên form); role warehouse_operator, warehouse_lead.
+    **Spec:** A1, BL024 (danh sách vị trí trên HT chỉ hiện vị trí cùng dải, phần lọc ở UI).
+    **Ghi chú kỹ thuật:** tiến hóa từ `reference-service.ts`; vị trí cách ly `A-Q-01` được thêm vào master (E14, GAP-021 ghi bởi F003).
+    **Phụ thuộc:** E01-07.
+    ---
+    **Gộp thêm — [F002] API A5 danh sách dòng đã kiểm (scope mine/all):**
+    **Mục tiêu:** `GET /api/inbound/receipts?scope=&date=` trả tối đa 50 dòng mới nhất cho E27 (lịch sử kiểm hôm nay) và cho kiểm tra của lead/QA.
+    **Phạm vi:** warehouse_operator bắt buộc `scope=mine`; warehouse_lead/qa/auditor `scope=all`; mỗi dòng gồm receipt_no, received_at, sku_code, qty, lot_no, lot_status, status, deviation_no, approval_no (để HT thấy 差戻し).
+    **Spec:** A5.
+    **Ghi chú kỹ thuật:** giữ `listReceipts` của prototype, thêm lọc người/ngày.
+    **Phụ thuộc:** E02-09.
+  acceptance:
+  - Trả quarantine_location_by_band đủ 3 dải (A-Q-01, C-Q-01, F-Q-01).
+  - temp_rule chứa version_code đang hiệu lực hôm nay; thiếu version thì 422 RULE_VERSION_MISSING.
+  - Role ngoài warehouse_operator/warehouse_lead bị 403.
+  - Không còn trường approvers trong response.
+  - warehouse_operator gọi scope=all bị 403.
+  - Không quá 50 dòng, sắp mới nhất trước, lọc đúng ngày JST.
+  - Phiếu OVERRIDE_REJECTED hiển thị status để HT thấy 差戻し.
+  constraint: temp-zones
+  why_separate: Cung cấp dải nhiệt SKU và vị trí cách ly theo dải cho kiểm tra cùng dải.
+- key: E02-07
+  parent: null
+  title: '[F002] API A2 upload ảnh: kiểm magic bytes, SHA-256, lưu S3, bỏ EXIF GPS'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - priority:P0
+  spec_refs:
+  - F002-A2
+  - BL032
+  - NFR-SEC-03
+  - DR-PRIV-01
+  - SC-026
+  - GAP-018
+  - table:file_objects
+  depends_on: []
+  body: |
+    **Mục tiêu:** `POST /api/files` (multipart, purpose=RECEIPT_PHOTO) nhận ảnh JPEG/PNG ≤10 MB, tính SHA-256 từ nội dung, lưu S3 `receipts/{yyyy}/{mm}/{uuid}.jpg` (SSE-KMS), ghi `file_objects`.
+    **Phạm vi:** kiểm MIME bằng magic bytes (không tin đuôi file): 413 `FILE_TOO_LARGE`, 415 `FILE_TYPE_NOT_ALLOWED` (MSG-012-19); xóa EXIF GPS [INFERRED, DR-PRIV-01]; `client_ref` = Idempotency-Key form dòng nhập để gom ảnh mồ côi; ảnh không thay được (ảnh mới là version mới, `supersedes_id`). Cùng endpoint F006/F008 dùng với purpose khác. Không có: job đánh dấu orphaned sau 24h (F012).
+    **Spec:** A2, BL032.
+    **Ghi chú kỹ thuật:** thay `mockEvidenceHash` (hash giả của prototype, GAP-018) bằng hash thật; adapter S3 (epic hạ tầng); `file_objects` không UPDATE sha256/storage_key/size_bytes.
+    **Phụ thuộc:** bảng `file_objects`, `receipt_photos` (GAP-018, E14); bucket S3 và KMS (hạ tầng).
+  acceptance:
+  - File PNG đổi đuôi .jpg được chấp nhận theo magic bytes; PDF đổi đuôi .jpg trả 415 (SC-026).
+  - File 10 MB + 1 byte trả 413 FILE_TOO_LARGE.
+  - SHA-256 trong response bằng sha256 tính độc lập trên file gốc.
+  - Ảnh lưu xong không còn EXIF GPS.
+  - purpose không hợp lệ với role (ví dụ driver gửi RECEIPT_PHOTO) bị 403.
+  constraint: none
+  why_separate: ''
+- key: E02-08
+  parent: null
+  title: '[F002] API A3 dry-run, A4 controller xác nhận nhập và test tích hợp nhập hàng'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - priority:P0
+  - layer:test
+  - role:qa
+  - constraint:temp-zones
+  - constraint:traceability-legal
+  spec_refs:
+  - F002-A3
+  - FR-202
+  - FR-203
+  - BL020
+  - BL021
+  - BL024
+  - BL025
+  - BL027
+  - BL028
+  - BL033
+  - BL034
+  - ALG-023
+  - US001
+  - US002
+  - US018
+  - SCR012
+  - F002-A0
+  - F002-A4
+  - FR-201
+  - FR-204
+  - FR-205
+  - FR-206
+  - FR-207
+  - BL030
+  - BL036
+  - SM-020
+  - SC-020
+  - SC-021
+  - SC-022
+  - SC-023
+  - SC-024
+  - SC-025
+  - SC-026
+  - US110
+  - BL031
+  depends_on:
+  - E02-03
+  - E02-06
+  - E02-09
+  - E01-01
+  - E02-11
+  - E02-12
+  - E02-14
+  body: |
+    **Mục tiêu:** `POST /api/inbound/receipts/check` chạy `evaluateInbound` với body như A4 (cho phép thiếu trường) và luôn trả 200 kèm `outcome`, `issues`, `temp_eval`, `quarantine_reasons`, `lot_location_code`, `warnings` để HT hiện ngay.
+    **Phạm vi:** không cần Idempotency-Key, không gọi DB function, không ghi gì; FE gọi khi rời ô nhiệt, ô mã bò và trước hộp xác nhận (debounce 300 ms). Message có tham số (`rounded`, `min`, `max`, `version_code`).
+    **Spec:** A3.
+    **Ghi chú kỹ thuật:** tiến hóa khỏi lỗi `TEMP_OUT_OF_BAND_CONFIRM_REQUIRED` của prototype dùng để bật hộp.
+    **Phụ thuộc:** E02-03, E02-06.
+    ---
+    **Gộp thêm — [F002] API A4 controller xác nhận nhập: chuẩn hóa, tra master, gọi confirm_inbound:**
+    **Mục tiêu:** `POST /api/inbound/receipts` thực hiện: chuẩn hóa NFKC/trim/số toàn góc, tra master (`SKU_NOT_FOUND`, `SUPPLIER_NOT_FOUND`, `LOCATION_NOT_FOUND`), `resolveEffectiveRule('TEMP', today_jst)` (`RULE_VERSION_MISSING`), chạy ALG-023, rồi gọi `confirm_inbound` theo outcome và trả 201/202/200/409/422.
+    **Phạm vi:** `Idempotency-Key` UUID v4 bắt buộc, key lưu trong `receipts.idempotency_key` (unique) nên gửi lại sau nhiều ngày vẫn trả kết quả cũ (`duplicate:true`, MSG-012-16); cùng key khác nội dung (hash SHA-256 body chuẩn hóa) thì 409 `IDEMPOTENCY_KEY_REUSED` (MSG-012-18); header `X-Device-Id`; response theo bảng (201 lô mới/lô cách ly, 202 chờ duyệt, 200 gửi lại). Không có: SQL ghi (E02-09..E02-10).
+    **Spec:** A4, BL030, BL036 (A0), SM-020.
+    **Ghi chú kỹ thuật:** nếu TEMP đổi giữa A3 và A4 (qua 00:00 JST) A4 tự đánh giá lại; `INTERNAL_ERROR` 500 khi alarm/逸脱 lỗi thì client gửi lại cùng key.
+    **Phụ thuộc:** E02-03, E02-09, E01-01, E01-01.
+    ---
+    **Gộp thêm — [F002] Test tích hợp nhập hàng (SC-020..SC-026, US002, US110):**
+    **Mục tiêu:** Chứng minh các bất biến nhập hàng bằng test API và DB thật.
+    **Phạm vi:** SC-020 (6 trường thiếu), SC-022 (rollback nguyên tử, alarm+逸脱 cùng receipt), SC-023 (mã bò 9 số không đệm), SC-024 (race cùng key), SC-025 (UPDATE trực tiếp expiry_date bị chặn), SC-026 (magic bytes), US002 (có/không ack), luồng US110 (lô đã phân bổ không sửa được), đường đổi loại hạn tới handler. Test đơn vị ALG nằm ở các issue chức năng.
+    **Spec:** mục 5.1 technical-spec F002.
+    **Ghi chú kỹ thuật:** fixture JST; dùng bucket S3 test hoặc adapter giả ở mức mạng (không giả lập logic).
+    **Phụ thuộc:** E02-08, E02-10, E02-11, E02-12, E02-14.
+  acceptance:
+  - Body chỉ có sku và nhiệt vẫn trả 200 với danh sách issues các trường còn thiếu.
+  - 'Nhiệt 7.0 CHILLED: outcome QUARANTINE_REQUIRED, temp_eval.rounded 7.0, message nêu dải 0.0-5.0 và
+    version TEMP-2026.04.'
+  - Gọi A3 không làm tăng số dòng ở bất kỳ bảng nào.
+  - Không có version TEMP hiệu lực thì 422 RULE_VERSION_MISSING (MSG-012-23).
+  - SKU/NCC/vị trí không tồn tại trả đúng mã 422 (MSG-012-26).
+  - 'Hai request song song cùng key: một 201 và một 200 duplicate, 1 receipt, 1 lot (SC-024).'
+  - 'Cùng key, body khác: 409 IDEMPOTENCY_KEY_REUSED.'
+  - 'Đổi loại hạn khác master trả 202 với approval_no, lot_no null; Thiếu Idempotency-Key trả 400; ngoài
+    vai trò warehouse_operator/warehouse_lead trả 403; SC-020, 022, 023, 024, 025, 026 xanh và thất bại
+    khi bỏ guard tương ứng; US002 hai bước (không ack: 422 và 0 dòng; có ack: 201 quarantine, deviation_no
+    khác null) pass; Test sửa lô đã phân bổ nhận 409 LOT_IN_USE_NOT_CORRECTABLE.'
+  constraint: none
+  why_separate: ''
+- key: E02-09
+  parent: null
+  title: '[F002] confirm_inbound lõi: phiếu, lô bất biến, ảnh, lot_events và sinh số lô'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - priority:P0
+  spec_refs:
+  - F002-A4
+  - BL029
+  - BL030
+  - BL031
+  - BL032
+  - SM-020
+  - ADR-0003
+  - ADR-0009
+  - SC-022
+  - SC-024
+  - GAP-009
+  - GAP-019
+  - GAP-023
+  - table:receipts
+  - table:lots
+  - table:receipt_photos
+  - table:lot_events
+  - F002-ALG-022
+  - FR-REC-04
+  - DR-LOT-01
+  depends_on:
+  - E02-07
+  body: |
+    **Mục tiêu:** DB function `confirm_inbound(p jsonb)` ghi nguyên tử trong một transaction: `receipts` 1 dòng, `lots` 1 dòng, `receipt_photos` n dòng, `lot_events(CREATED)`, `audit_log`.
+    **Phạm vi:** idempotency `insert … on conflict (idempotency_key) do nothing` và đọc lại dòng thắng; lô tạo `available` hoặc `quarantine` (vị trí cách ly cùng dải); lưu `temp_rule_version_id`, `measured_temp_rounded_c`, `quarantine_reasons`; lô NCC `supplier_lot_no`, `qty_received`, `trace_lane` snapshot; lô bất biến, `received_at` là FIFO; `photo_file_ids` đã gắn phiếu khác thì `PHOTO_ALREADY_LINKED`; không có vị trí cách ly cùng dải thì `QUARANTINE_LOCATION_MISSING` (không tạo lô, MSG-012-24). Không DB function thì không giả lập: tin client bị loại (cờ ok giả vẫn vào quarantine, ADR-0003). Không có: nhánh alarm/逸脱 (E02-10), 業務確認 (E02-11), chờ duyệt (E02-12).
+    **Spec:** A4 (BE bước 5, Result), BL029-BL032, SM-020.
+    **Ghi chú kỹ thuật:** giữ khung `005-fn-inbound-lot.sql:8-70`; `qty` numeric(12,3) (GAP-023 đang để mở, theo F002/F003); append-only cho `receipts` trừ status, lot_id, override_approval_id.
+    **Phụ thuộc:** E02-07; cần migration GAP-018, GAP-019, GAP-023 (E14).
+    ---
+    **Gộp thêm — [F002] Sinh số lô hệ thống LOT-YYMMDD-SKU-NNN (ALG-022) có khóa advisory:**
+    **Mục tiêu:** DB function cấp số lô `LOT-{YYMMDD JST}-{SKU}-{NNN}` duy nhất, thứ tự trong ngày theo SKU, an toàn khi nhiều request song song.
+    **Phạm vi:** khóa `pg_advisory_xact_lock(1003, hashtext(sku||yymmdd))` (lớp `LOT_NO_SEQ`, ADR-0003 mục 2.7), khóa theo SKU + ngày thay vì toàn cục; vượt 999 thì 422 `LOT_NO_EXHAUSTED` [INFERRED, không xảy ra với tải dự kiến]. Số lô cấp một lần, bất biến (BL031).
+    **Spec:** ALG-022, BL031.
+    **Ghi chú kỹ thuật:** dùng trong `confirm_inbound` (E02-09) và `approve_inbound_override` (E02-12); mở rộng từ `005-fn-inbound-lot.sql:40-42`.
+    **Phụ thuộc:** unique `lots.lot_no` ở migration (E14).
+  acceptance:
+  - 'Kill transaction giữa chừng: 0 dòng ở mọi bảng (SC-022).'
+  - 'Gửi lại cùng key ba lần: 1 receipt, 1 lot, ba response giống nhau.'
+  - 'Gọi thẳng function với nhiệt 5,1 hàng CHILLED kèm cờ ok giả: lô vẫn vào quarantine.'
+  - lots không UPDATE được số lô, SKU, qty_received, received_at bằng app role (BL031).
+  - photo_file_ids của phiếu khác trả PHOTO_ALREADY_LINKED.
+  - Hai request song song cùng SKU và ngày nhận số NNN khác nhau, không trùng.
+  - Ngày tính theo JST, không theo UTC (test ở 23:59 và 00:01 JST).
+  - Request SKU khác nhau không chờ nhau (khóa theo SKU+ngày); Số thứ tự thứ 1000 trong ngày trả LOT_NO_EXHAUSTED.
+  constraint: none
+  why_separate: ''
+- key: E02-10
+  parent: null
+  title: '[F002] Lô cách ly do nhiệt: alarm+逸脱 cùng transaction và chặn sai dải ZONE_MISMATCH'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - constraint:temp-zones
+  - priority:P0
+  - layer:api
+  spec_refs:
+  - F002-A4
+  - F002-INT-020
+  - BL025
+  - BL026
+  - FR-402
+  - BR-TEMP-02
+  - F008-A6
+  - SC-022
+  - US002
+  - ADR-0003
+  - BL024
+  - D021
+  depends_on:
+  - E02-09
+  - E02-08
+  body: |
+    **Mục tiêu:** Khi nhiệt lệch dải và đã `quarantine_acknowledged`: lô `quarantine` tại vị trí cách ly cùng dải, đồng thời gọi F008 `raise_deviation` kind `TEMP_EXCURSION` tạo đúng 1 alarm + 1 逸脱 trong cùng transaction.
+    **Phạm vi:** payload `{source:'INBOUND', kind:'TEMP_EXCURSION', location_code, measured_c, rounded_c, temp_band, rule_version_id, lot_ids:[lot_id], source_ref:{table:'receipts', id}, detected_by, detected_at, device_id, receipt_no}`; lỗi thì rollback toàn bộ, HT nhận 500 `INTERNAL_ERROR` và gửi lại cùng key; response có `deviation_no`, `lot_location_code`. Không có: tự thả lô (không có đường thả tự động, BL026).
+    **Spec:** A4 Result (lệch dải), INT-020, BL026.
+    **Ghi chú kỹ thuật:** `raise_deviation` do F008 làm chủ; chờ F008 cung cấp hàm.
+    **Phụ thuộc:** E02-09; issue hàm `raise_deviation` của F008 (epic E08, chưa có key khi viết; điền depends_on khi gộp backlog).
+    ---
+    **Gộp thêm — [F002] Chặn nhập sai dải và ghi 逸脱 ZONE_MISMATCH trong transaction riêng (BL024):**
+    **Mục tiêu:** Khi vị trí quét khác dải SKU: trả 422 `LOCATION_BAND_MISMATCH` và vẫn ghi 逸脱 `ZONE_MISMATCH` (nguồn INBOUND, không có lô) qua `raise_deviation` trong transaction độc lập trước khi trả lỗi.
+    **Phạm vi:** payload `lot_ids:[]`, `kind:'ZONE_MISMATCH'`, location_code đã quét, device_id; bắt lỗi của deviation riêng để không làm mất phản hồi 422 (ghi log); xác nhận bị chặn, không tạo lô.
+    **Spec:** BL024, D021 (nguyên văn BR-TEMP-02: chặn xác nhận và tạo 逸脱).
+    **Ghi chú kỹ thuật:** chạy ngoài transaction chính vì không có lô để rollback cùng.
+    **Phụ thuộc:** E02-08; issue hàm `raise_deviation` của F008 (epic E08, chưa có key).
+  acceptance:
+  - 'CHI-002 7,0℃ + ack: 1 lô quarantine tại C-Q-01, 1 alarm, 1 deviation cùng receipt_id (SC-022).'
+  - 'Giả lập lỗi trong raise_deviation: không còn lô, không còn receipt.'
+  - Response 201 có lot_status quarantine, deviation_no khác null, lot_location_code đúng dải.
+  - Không có job/đường nào đưa lô về available mà không qua duyệt (test gọi change_lot_status).
+  - 'Quét vị trí C-01-01 cho SKU FROZEN: 422 LOCATION_BAND_MISMATCH và có 1 逸脱 ZONE_MISMATCH, 0 lô, 0
+    receipt.'
+  - Lỗi khi ghi 逸脱 không làm API trả 500; 422 vẫn trả và có log.
+  - 'Gửi lại cùng request lần nữa tạo 逸脱 mới hay không được ghi rõ trong test (giả định: có, mỗi lần quét
+    sai là một sự kiện) [INFERRED].'
+  - Audit ghi sự kiện chặn.
+  constraint: temp-zones
+  why_separate: Cách ly lô lệch nhiệt kèm 逸脱 là luật nội bộ theo dải nhiệt, ràng buộc tính nguyên tử.
+    Quét nhầm dải nhiệt phải sinh 逸脱 dù không có lô, là rule nhiệt theo dải riêng.
+- key: E02-11
+  parent: null
+  title: '[F002] confirm_inbound: mở BUSINESS-REVIEW khi sai truy xuất bò/gạo'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - constraint:traceability-legal
+  - priority:P0
+  spec_refs:
+  - F002-A4
+  - BL027
+  - BL028
+  - BL029
+  - F004-A13
+  - F009-BL191
+  - F009-BL192
+  - FR-206
+  - FR-207
+  - BR-TRACE-01
+  - BR-TRACE-02
+  - SC-023
+  - US018
+  depends_on:
+  - E02-09
+  body: |
+    **Mục tiêu:** Khi mã bò sai hoặc thiếu trường gạo và đã `trace_review_acknowledged`: lô `quarantine`, giá trị thô lưu nguyên văn ở trường riêng, mã chính thức để trống, và gọi `fn_open_business_review('RECEIPT', receipt_id, 'BEEF_ID_INVALID'|'RICE_TRACE_FIELDS_MISSING', 'F002', detail={lot_id, raw_value, digits_count}, actor)`.
+    **Phạm vi:** `lots.beef_individual_id` NULL, `receipts.beef_individual_id_raw` giữ chuỗi gốc; gạo: `rice_origin`/`rice_trade_ref` theo check (lane RICE và status ≠ quarantine thì bắt buộc [INFERRED]); response `business_review_no`; vai trò xử lý theo F004 (品質管理). Có thể đồng thời có nhiệt lệch.
+    **Spec:** A4 Result (sai truy xuất), BL027, BL028.
+    **Ghi chú kỹ thuật:** `fn_open_business_review` do F004 làm chủ; mã bò 9 số không được đệm hay cắt.
+    **Phụ thuộc:** E02-09; issue hàm `fn_open_business_review` của F004 (epic E04, chưa có key; điền khi gộp backlog).
+  acceptance:
+  - 'CHI-001 mã 123456789 (đã ack): 1 lô quarantine, 1 mục BUSINESS-REVIEW BEEF_ID_INVALID, raw_value
+    123456789, digits_count 9; không có dòng nào chứa 0123456789 hoặc 1234567890 (SC-023).'
+  - lots.beef_individual_id là NULL; receipts.beef_individual_id_raw giữ nguyên.
+  - 'Gạo thiếu 産地: mục RICE_TRACE_FIELDS_MISSING.'
+  - Lỗi mở review thì rollback cả lô.
+  constraint: traceability-legal
+  why_separate: Truy xuất gạo/bò là yêu cầu luật; luồng cách ly và mở review phải nguyên tử và không sửa
+    hộ giá trị.
+- key: E02-12
+  parent: null
+  title: '[F002] Đổi loại hạn khác master: phiếu 承認待ち và handler approve_inbound_override'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - F002-A4
+  - BL022
+  - BL023
+  - SM-020
+  - FR-204
+  - US001
+  - ADR-0004
+  - GAP-006
+  - table:approvals
+  - F002-A6
+  - ADR-0003
+  depends_on:
+  - E02-09
+  - E01-11
+  body: |
+    **Mục tiêu:** Khi `expiry_type` khác master SKU: không tạo lô; `receipts.status='PENDING_APPROVAL'` và tạo approval, trả 202.
+    **Phạm vi:** snapshot `sku_default_expiry_type`; `expiry_type_change_reason` bắt buộc (check); `approvals(target_type=INBOUND_EXPIRY_TYPE_OVERRIDE, action=CREATE_LOT, approver_roles={warehouse_lead,qa}, excluded_approver_ids={actor})`; lưu mọi dữ liệu kiểm (kể cả `quarantine_reasons`, `rule_version_id`) để A6 dùng, không đánh giá lại theo ngày duyệt. Người kiểm không chọn người duyệt trên form (bỏ cách prototype tự điền approver).
+    **Spec:** A4 (BL022), SM-020.
+    **Ghi chú kỹ thuật:** `receipts.override_approval_id` thay `override_approver_id`.
+    **Phụ thuộc:** E02-09, E01-11 (bảng approvals/dispatch); cần migration GAP-006 (E14).
+    ---
+    **Gộp thêm — [F002] Handler approve_inbound_override: tạo lô sau duyệt hoặc 差戻し (A6):**
+    **Mục tiêu:** `approve_inbound_override(p_approval_id, p_actor)` gọi từ F001 A18 (APPROVE) và A19 (REJECT).
+    **Phạm vi:** APPROVE: chạy lại phần ghi của `confirm_inbound` từ dữ liệu đã lưu trong `receipts` với `rule_version_id` đã đánh giá lúc kiểm (không đánh giá lại theo ngày duyệt), `received_at` lô = thời điểm kiểm (giữ FIFO), lô `available` hoặc `quarantine` + 逸脱/業務確認 như A4, `lot_events(CREATED, payload.override_approval_id)`, status CONFIRMED, `receipts.lot_id`. REJECT: `OVERRIDE_REJECTED`, không tạo lô, người kiểm phải nhập lại bằng key mới.
+    **Spec:** A6, BL022, SM-020.
+    **Ghi chú kỹ thuật:** người duyệt warehouse_lead/qa ≠ người kiểm (kiểm ở F001 A18, BL003); tái dùng thân hàm ghi của E02-09, không nhân đôi.
+    **Phụ thuộc:** E02-12, E01-11, E02-09.
+  acceptance:
+  - 'Đổi USE_BY thành BEST_BEFORE: 202, status PENDING_APPROVAL, không có dòng lots.'
+  - Approval có excluded_approver_ids chứa người kiểm và approver_roles {warehouse_lead, qa}.
+  - Thiếu lý do đổi bị lỗi trước khi ghi.
+  - Đúng một approval PENDING cho phiếu; gửi lại cùng key không tạo thêm.
+  - 'APPROVE: tạo đúng 1 lô, status phiếu CONFIRMED, lot_events CREATED chứa override_approval_id.'
+  - Duyệt sau khi version TEMP đã đổi vẫn dùng rule_version_id lưu lúc kiểm.
+  - 'Phiếu có nhiệt lệch lúc kiểm: lô quarantine kèm 逸脱 như A4.'
+  - 'REJECT: OVERRIDE_REJECTED, 0 lô; người kiểm thấy 差戻し ở A5; Người kiểm tự duyệt bị SELF_APPROVAL_NOT_ALLOWED
+    (qua F001).'
+  constraint: expiry-rules
+  why_separate: Đổi loại hạn 賞味期限/消費期限 là nhánh nghiệp vụ riêng cần maker-checker. Đường duyệt loại hạn
+    賞味期限/消費期限 cần handler riêng gọi từ F001.
+- key: E02-13
+  parent: null
+  title: '[F002] Sửa thuộc tính lô: yêu cầu A7 và khung handler apply_lot_correction A8'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F002
+  - priority:P0
+  - layer:db
+  spec_refs:
+  - F002-A7
+  - FR-404
+  - BL037
+  - US110
+  - ALG-021
+  - SM-021
+  - SC-017
+  - F002-A8
+  - FR-602
+  - BL038
+  - ADR-0009
+  depends_on:
+  - E02-02
+  - E01-11
+  - E01-01
+  body: |
+    **Mục tiêu:** `POST /api/lots/{id}/corrections` tạo approval `LOT_CORRECTION` cho thay đổi `supplier_lot_no`, `production_date`, `expiry_date`, `expiry_type`, `beef_individual_id`, `rice_origin`, `rice_trade_ref`.
+    **Phạm vi:** trường khác thì 422 `FIELD_NOT_CORRECTABLE`; BL037: lô có `qty_allocated > 0` hoặc có `lot_events` SHIPPED thì 409 `LOT_IN_USE_NOT_CORRECTABLE` (「引当・出荷済みのロットは修正できません」), lô scrapped cũng 409; giá trị mới qua cùng kiểm A4 (ALG-021, ngày, hạn > SX); không đổi gì thì 422 `NO_CHANGES`; đã có PENDING thì 409 `PENDING_APPROVAL_EXISTS`; `payload={before, after}`, `approver_roles={qa,approver}`, `excluded_approver_ids={actor}`; role warehouse_lead, qa; Idempotency-Key bắt buộc.
+    **Spec:** A7, BL037.
+    **Ghi chú kỹ thuật:** màn gọi là SC-17 (xem E03-11); ngày SX/hạn/loại hạn không bao giờ sửa tại chỗ (D026).
+    **Phụ thuộc:** E02-02, E01-11, E01-01.
+    ---
+    **Gộp thêm — [F002] Handler apply_lot_correction: áp sửa lô sau duyệt (A8, cha):**
+    **Mục tiêu:** `apply_lot_correction(p_approval_id, p_actor)` gọi từ F001 A18. Issue cha, không tự chấm; làm qua ba issue con.
+    **Phạm vi:** khóa lô FOR UPDATE; kiểm lại BL037 (lỗi thì rollback, approval vẫn PENDING, 409 `LOT_IN_USE_NOT_CORRECTABLE`); ghi `lot_events(CORRECTED, payload={before, after, approval_id})`.
+    **Spec:** A8.
+    **Ghi chú kỹ thuật:** khóa hàng vẫn khóa `lots`; đọc ngày qua view `v_lot_effective_dates` (E14).
+  acceptance:
+  - Lô đã phân bổ hoặc đã xuất trả 409 LOT_IN_USE_NOT_CORRECTABLE.
+  - changes chứa sku_code trả 422 FIELD_NOT_CORRECTABLE.
+  - Mã bò mới 9 số bị lỗi theo ALG-021 (không đệm).
+  - Yêu cầu hợp lệ tạo approval có payload before/after và audit.
+  - Yêu cầu thứ hai khi còn PENDING trả 409 PENDING_APPROVAL_EXISTS.
+  constraint: none
+  why_separate: ''
+- key: E02-14
+  parent: null
+  title: '[F002] A8: sửa ngày SX, hạn, loại hạn bằng version lot_date_corrections (D026)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - F002-A8
+  - BL031
+  - BL037
+  - D026
+  - ADR-0009
+  - SC-025
+  - table:lot_date_corrections
+  - table:lots
+  depends_on:
+  - E02-13
+  body: |
+    **Mục tiêu:** Sửa ngày SX, hạn hoặc loại hạn không UPDATE `lots`; INSERT `lot_date_corrections(lot_id, version_no=max+1, production_date, expiry_date, expiry_type, reason, approval_id, requested_by, approved_by)` mang cả 3 giá trị hiệu lực sau sửa.
+    **Phạm vi:** trường không sửa chép từ version trước hoặc giá trị gốc; kiểm lại `expiry_date > production_date` trên bộ giá trị mới; trigger của `lots` chặn mọi UPDATE các cột gốc kể cả từ function này; giá trị gốc và mọi version giữ mãi; `reason` 5-500 ký tự; `approved_by <> requested_by`.
+    **Spec:** A8, BL031, BL037, D026.
+    **Ghi chú kỹ thuật:** bảng append-only; `v_lot_effective_dates` (version lớn nhất, không có thì giá trị gốc) do E14 tạo, mọi nơi đọc ngày để quyết định phải đọc view này.
+    **Phụ thuộc:** E02-13; migration lot_date_corrections và view (E14).
+  acceptance:
+  - 'Sửa hạn: 1 dòng lot_date_corrections version 1 đủ 3 cột; lots.expiry_date giữ nguyên.'
+  - UPDATE trực tiếp lots.expiry_date bằng app role bị permission denied (SC-025).
+  - Sửa lần hai tạo version 2; view trả version 2, cột orig_* trả giá trị gốc.
+  - Hạn mới ≤ ngày SX bị từ chối, rollback.
+  - Sửa loại hạn BEST_BEFORE sang USE_BY phản ánh ở view cho F004/F005/F003.
+  constraint: expiry-rules
+  why_separate: Sửa ngày/hạn/loại hạn là dữ liệu hạn (賞味期限/消費期限) phải giữ giá trị gốc, không ghi đè.
+- key: E02-15
+  parent: null
+  title: '[F002] A8: cập nhật cột truy xuất lô NCC/bò/gạo và đóng BUSINESS-REVIEW'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F002
+  - constraint:traceability-legal
+  - priority:P0
+  spec_refs:
+  - F002-A8
+  - BL037
+  - BL031
+  - ADR-0003
+  - ADR-0009
+  - table:lots
+  - BL038
+  - BL026
+  - BL027
+  - FR-INV-05
+  - F004-A13
+  depends_on:
+  - E02-13
+  body: |
+    **Mục tiêu:** Trường `supplier_lot_no`, `beef_individual_id`, `rice_origin`, `rice_trade_ref` chỉ đổi qua function này (SECURITY DEFINER), giá trị cũ lưu ở `lot_events`.
+    **Phạm vi:** set `app.correction_approval_id` để trigger `lots_identity_immutable` cho phép; app role không có quyền UPDATE các cột đó; mã bò mới kiểm lại ALG-021 và check `~ '^[0-9]{10}$'`; không đổi `lots.status`.
+    **Spec:** A8, BL037.
+    **Ghi chú kỹ thuật:** `current_setting('app.correction_approval_id')` khác rỗng là điều kiện trigger.
+    **Phụ thuộc:** E02-13.
+    ---
+    **Gộp thêm — [F002] A8: đóng mục BUSINESS-REVIEW truy xuất khi mã hợp lệ, lô vẫn cách ly (BL038):**
+    **Mục tiêu:** Sau khi sửa mã bò/gạo thành hợp lệ, mục `business_review_items` OPEN của phiếu nhập (BEEF_ID_INVALID / RICE_TRACE_FIELDS_MISSING) chuyển `RESOLVED` (`resolved_by`, `resolution_type='CORRECTED'`), nhưng `lots.status` không đổi.
+    **Phạm vi:** QA phải thả lô theo F003 (T3), không tự thả; mục chưa hợp lệ sau sửa giữ nguyên; trường hợp lô bị hủy: câu hỏi mở số 3 (đề xuất F004 đóng `REJECTED` + ghi chú LOT_SCRAPPED) chưa chốt nên ngoài phạm vi.
+    **Spec:** A8, BL038.
+    **Ghi chú kỹ thuật:** gọi hàm đóng review của F004 trong cùng transaction.
+    **Phụ thuộc:** E02-15; issue hàm đóng review của F004 (epic E04, chưa có key).
+  acceptance:
+  - UPDATE trực tiếp beef_individual_id bằng app role bị chặn; qua function với approval hợp lệ thì đổi
+    được.
+  - Mã bò mới 9 số làm function raise và rollback.
+  - lot_events CORRECTED chứa before/after đúng.
+  - lots.status không đổi sau sửa.
+  - 'Sửa BEEF_ID_INVALID thành mã 10 số hợp lệ: mục review thành RESOLVED, resolution_type CORRECTED.'
+  - Lô vẫn quarantine sau khi mục được đóng (test trạng thái).
+  - Sửa sang mã vẫn không hợp lệ bị từ chối, mục vẫn OPEN.
+  constraint: traceability-legal
+  why_separate: Trường truy xuất bò/gạo là dữ liệu luật, mọi thay đổi phải có duyệt và lịch sử. Quy tắc
+    'sửa xong lô vẫn cách ly' là chốt an toàn truy xuất luật.
+- key: E02-16
+  parent: null
+  title: '[F002] SCR012 form nhập: quét mã, ngày, loại hạn, nhiệt độ, bao bì và ảnh'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F002
+  - constraint:expiry-rules
+  - priority:P0
+  - constraint:temp-zones
+  spec_refs:
+  - SCR012
+  - F002-A1
+  - BL020
+  - BL022
+  - BL023
+  - BL024
+  - BL033
+  - BL034
+  - SCR012-E01
+  - SCR012-E02
+  - SCR012-E03
+  - SCR012-E04
+  - SCR012-E05
+  - SCR012-E06
+  - SCR012-E07
+  - SCR012-E08
+  - SCR012-E09
+  - SCR012-E10
+  - SCR012-E10a
+  - SCR012-E19
+  - F002-A2
+  - F002-A3
+  - BL025
+  - BL032
+  - BL035
+  - SCR012-E11
+  - SCR012-E12
+  - SCR012-E13
+  - SCR012-E14
+  - SCR012-E18
+  depends_on:
+  - E02-06
+  - E02-08
+  - E02-07
+  - E02-01
+  body: |
+    **Mục tiêu:** Phần đầu form nhập trên handheld (Chromium): quét NCC/SKU/vị trí bằng máy quét keyboard wedge (Enter là chuyển ô), nhập số lượng, lô NCC, ngày SX, loại hạn, hạn, và lý do đổi loại hạn.
+    **Phạm vi:** E01-E10a, E19; E05 chỉ gợi ý vị trí cùng dải, cảnh báo khi Enter (server chặn); E06 theo `unit_decimals`; E09 mặc định theo master, nhãn E10 đổi 賞味期限/消費期限 theo loại; E10a chỉ hiện khi BEST_BEFORE ≤ hôm nay; đổi loại khác master hiện E19 với ghi chú 「承認待ちになります」; kiểm blur các trường (MSG-012-02..-09, -26). Số toàn góc chuẩn hóa khi blur.
+    **Spec:** SCR012 mục 3, 6.
+    **Ghi chú kỹ thuật:** cache A1 10 phút; Enter không submit form; cột lô NCC E07 [Q&A pending Q11] xem gaps (spec ghi 'không' bắt buộc nhưng BL020 bắt buộc).
+    **Phụ thuộc:** E02-06, E02-08.
+    ---
+    **Gộp thêm — [F002] SCR012 nhiệt độ, bao bì và ảnh kiểm hàng (E11-E14, E18):**
+    **Mục tiêu:** Nhập nhiệt thực đo (cho số âm, nút ±), hiện kết quả so nhiệt ngay từ A3, nhập tình trạng bao bì, chụp/chọn 1-5 ảnh.
+    **Phạm vi:** E11 (−50.0..60.0, MSG-012-27), E12 badge 「判定値 {v}℃ ／ 基準 {min}〜{max}℃（{band}・版 {ver}）」 lấy từ A3 `temp_eval` (làm tròn dùng ALG-020 chung), E13 segmented 良好/外装破損/濡れ・汚れ/その他, E14 bắt buộc khi ≠ 良好 (MSG-012-22), E18 camera `capture="environment"`, thumbnail xóa được, 1-5 ảnh, kiểm loại/size (MSG-012-19/-20/-28), upload qua A2 với `client_ref`.
+    **Spec:** SCR012 mục 3 (E11-E14, E18), 6.
+    **Ghi chú kỹ thuật:** debounce A3 300ms; nén ảnh ở client chưa chốt (câu hỏi mở số 2).
+    **Phụ thuộc:** E02-16, E02-07, E02-01.
+  acceptance:
+  - Đổi loại hạn từ master khiến nhãn ô hạn đổi và hiện E19 bắt buộc.
+  - 'USE_BY với hạn ≤ hôm nay: lỗi MSG-012-08 ngay khi blur; BEST_BEFORE ≤ hôm nay: hiện E10a.'
+  - Số lượng thập phân vượt đơn vị bị lỗi MSG-012-02.
+  - Danh sách vị trí chỉ cùng dải với SKU đã chọn.
+  - Phím Enter sau mỗi ô chuyển sang ô kế, không gửi form.
+  - 'Nhập 7.0 cho hàng CHILLED: E12 hiện NG với ngưỡng và version; 5.05 hiện làm tròn 5.1 NG.'
+  - 'Bao bì ≠ 良好 mà E14 trống: MSG-012-22 khi submit.'
+  - Chọn 6 ảnh hoặc file PDF bị chặn đúng thông báo; xóa thumbnail bỏ ảnh khỏi danh sách gửi; Chụp ảnh
+    gọi được camera sau trên Chromium Android (HT thật).
+  constraint: expiry-rules
+  why_separate: Nhãn và xử lý 賞味期限/消費期限 trên UI là điểm dễ nhầm. Hiển thị kết quả so nhiệt theo dải và
+    version là bẫy nhiệt cần màn hình riêng.
+- key: E02-17
+  parent: null
+  title: '[F002] SCR012 trường truy xuất bò/gạo và hộp xác nhận cách ly truy xuất (E15-E17, E24)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F002
+  - constraint:traceability-legal
+  - priority:P0
+  spec_refs:
+  - SCR012
+  - F002-A3
+  - BL027
+  - BL028
+  - BL029
+  - ALG-021
+  - SCR012-E15
+  - SCR012-E16
+  - SCR012-E17
+  - SCR012-E24
+  - F009-BL191
+  - F009-BL192
+  depends_on:
+  - E02-16
+  - E02-02
+  body: |
+    **Mục tiêu:** Hiện ô theo `trace_lane` của SKU: BEEF thì 牛個体識別番号 (bộ đếm 「{n}/10桁」); RICE thì 産地 và 取引記録番号; INTERNAL không thêm ô; và hộp E24 「隔離して業務確認へ」.
+    **Phạm vi:** E15 giữ nguyên chuỗi gốc người nhập (bàn phím số, đổi toàn góc khi blur theo ALG-021, không đệm 0 phía client), kiểm khi Enter và server (MSG-012-11); E16/E17 bắt buộc lane RICE (MSG-012-12); E24 hiện giá trị gốc, số chữ số và lý do, nút gửi `trace_review_acknowledged: true`.
+    **Spec:** SCR012 mục 3, DISC-020.
+    **Ghi chú kỹ thuật:** dùng cùng hàm ALG-021 với server (E02-02).
+    **Phụ thuộc:** E02-16, E02-02.
+  acceptance:
+  - Nhập 123456789 hiện 9/10桁 và MSG-012-11; không có ký tự 0 nào được thêm vào ô.
+  - SKU lane INTERNAL không hiện ô truy xuất.
+  - 'Gạo thiếu 産地: lỗi MSG-012-12; hộp E24 chỉ mở khi server báo TRACE_REVIEW_CONFIRM_REQUIRED.'
+  - Gửi từ E24 mang cờ trace_review_acknowledged=true và giá trị thô.
+  constraint: traceability-legal
+  why_separate: Truy xuất gạo/bò là luật; UI không được sửa hộ giá trị nhập.
+- key: E02-18
+  parent: null
+  title: '[F002] SCR012 xác nhận nhập, hộp cách ly nhiệt, kết quả, offline và lịch sử (E20-E28)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F002
+  - priority:P0
+  spec_refs:
+  - SCR012
+  - F002-A4
+  - F002-A5
+  - BL030
+  - BL036
+  - SCR012-E01
+  - SCR012-E20
+  - SCR012-E21
+  - SCR012-E22
+  - SCR012-E23
+  - SCR012-E25
+  - SCR012-E26
+  - SCR012-E27
+  - SCR012-E28
+  depends_on:
+  - E02-16
+  - E02-17
+  - E02-08
+  - E02-06
+  body: |
+    **Mục tiêu:** Hoàn thiện luồng xác nhận: nút 入荷確定, hộp E23 「隔離して登録」, kết quả E25, xóa form E21, tóm tắt lỗi E22, banner offline E26, lịch sử E27, banner E28.
+    **Phạm vi:** Idempotency-Key sinh một lần khi mở form dòng, giữ qua các lần gửi lại, chỉ đổi khi lưu thành công hoặc bấm クリア (BL030); E23 gửi `quarantine_acknowledged:true`; E25 hiện số phiếu, số lô, trạng thái, vị trí lô, 逸脱番号, 業務確認番号, 承認番号 và nút 「次の入荷」; E26 khi mất mạng khóa nút, giữ dữ liệu trên màn hình (không lưu xuống máy), chấm trạng thái mạng bằng `navigator.onLine` + ping (BL036, không service worker cho `/api/inbound/**`); E27 10 dòng gần nhất.
+    **Spec:** SCR012 mục 3, 4; BL030, BL036.
+    **Ghi chú kỹ thuật:** header `X-Device-Id` từ cấu hình MDM (nếu không có để null).
+    **Phụ thuộc:** E02-16, E02-16, E02-17, E02-08, E02-06.
+  acceptance:
+  - 'Mất mạng khi nhập: nút 入荷確定 disabled, dữ liệu còn; có mạng lại gửi cùng key, kết quả duplicate được
+    MSG-012-16.'
+  - 'Nhiệt lệch: hộp E23 hiện giá trị đo, giá trị làm tròn, ngưỡng, version và vị trí cách ly; xác nhận
+    mới gửi.'
+  - Bấm 入荷確定 hai lần liên tiếp chỉ tạo một lô.
+  - E22 liệt kê mọi trường thiếu và link nhảy tới ô.
+  - Không có service worker cache cho route /api/inbound/**.
+  constraint: none
+  why_separate: ''
+unmapped:
+- spec: F002 FT02-01 lịch hẹn nhập (SC-11)
+  reason: R1.1 (functional-spec F002 Non-Scope).
+- spec: F002 FT02-03 chấp nhận/từ chối/giữ hàng kèm mã lý do; bao bì hỏng tự cách ly (BL035 phần luồng)
+  reason: R1.1; R1.0 chỉ ghi nhận tình trạng bao bì (BL035) và chặn 消費期限 (D022).
+- spec: F002 FT02-06 dải nhiệt tạm thời
+  reason: R1.1.
+- spec: F002 FT03-01 put-away gợi ý
+  reason: R1.1 (thuộc F003 Non-Scope).
+- spec: F002 job đánh dấu ảnh orphaned sau 24h (ORPHAN_FILE_AFTER_HOURS)
+  reason: Thuộc job của F012 theo technical-spec A2; không phải action của F002.
+- spec: F002 ánh xạ mã vạch JAN/ITF sang SKU (câu hỏi mở số 1)
+  reason: Chưa quyết (cần cột skus.gtin nếu khách dùng JAN); R1.0 quét mã SKU nội bộ. Ghi gaps.
+- spec: F002 BL036 service worker/offline cho nhập hàng
+  reason: 'BL036 quy định ngược lại: nhập hàng chỉ online; đã thể hiện bằng khóa nút ở E02-27, không làm
+    hàng đợi offline (ADR-0005 chỉ cho POD).'

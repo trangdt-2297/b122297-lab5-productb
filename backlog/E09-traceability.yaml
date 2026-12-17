@@ -1,0 +1,746 @@
+epic:
+  id: E09
+  title: F009 Truy xuất nguồn gốc & thu hồi
+  spec_refs:
+  - F009
+  - ADR-0003
+  - ADR-0009
+  release: R1.0
+  summary: Kiểm tra trường bắt buộc theo 3 lane (gạo, bò luật định; nội bộ theo chính sách), tra cứu xuôi/ngược
+    độ sâu cố định có điểm đứt và dòng cân, xuất CSV, hồ sơ thu hồi có đối soát số lượng và duyệt đóng.
+    Thông báo thu hồi có version là R1.1.
+issues:
+- key: E09-01
+  parent: null
+  title: '[F009] Kiểm trường truy xuất lane gạo (産地, giao dịch) và lane nội bộ'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - F009-A01
+  - FR-F009-001
+  - FR-F009-002
+  - FR-F009-401
+  - BL190
+  - US018
+  - BL191
+  - BR-TRACE-01
+  - SC-002
+  - BL193
+  - BR-TRACE-03
+  depends_on: []
+  body: "**Mục tiêu:** \n- Hàm TS dùng chung và hàm DB tương đương để F002/F005/F013 kiểm trường bắt buộc\
+    \ theo skus.trace_lane trước khi ghi. Cha gom 3 sub-issue (gạo, bò, nội bộ).\n- INBOUND: rice_origin\
+    \ (1–50 ký tự sau trim), rice_trade.transaction_no, qty, date, partner_code; OUTBOUND: transaction_no\
+    \ giao, qty, ngày, customer_code và lô có rice_origin; thiếu thì RICE_FIELDS_REQUIRED (chặn).\n- Lô\
+    \ nội bộ cần supplier_code (FK có cấu trúc); thiếu thì cảnh báo INTERNAL_LINK_MISSING và ghi điểm\
+    \ đứt, chưa chặn nhập (D002), cờ chặn để bật ở R1.1.\n\n**Phạm vi:** \n- Khi nhập, hành vi 「隔離して業務確認」\
+    \ (lô vào quarantine + BUSINESS-REVIEW RICE_TRACE_FIELDS_MISSING) thuộc F002 BL028; validator chỉ\
+    \ trả lỗi và mã lý do.\n\n**Spec:** F009-A01, FR-F009-001, FR-F009-002, FR-F009-401, BL190, US018,\
+    \ BL191, BR-TRACE-01, SC-002, BL193, BR-TRACE-03\n\n**Phụ thuộc:** không, không; ngoài epic: E02 (SCR012,\
+    \ BL028), E05 (xác nhận xuất), E13 (migration), không; ngoài epic: E02\n\n"
+  acceptance:
+  - 3 sub-issue hoàn tất
+  - Chỉ AMB-001 (gạo) và CHI-001 (bò) mang định danh luật định, 10 SKU còn lại là lane nội bộ (R-02)
+  - Mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - AMB-001 thiếu rice_origin trả RICE_FIELDS_REQUIRED (SC-002)
+  - Chuỗi chỉ có khoảng trắng bị coi là rỗng; xuất lane gạo cho lô không có rice_origin bị chặn
+  - Hàm DB trả cùng kết quả hàm TS trên cùng bộ test
+  - 'FRO-001 không có liên kết NCC: ok=true kèm cảnh báo INTERNAL_LINK_MISSING (US018-2)'
+  - Có cấu hình đổi sang chặn mà không sửa code; cảnh báo được truyền ra để BRK-09 dùng
+  constraint: traceability-legal
+  why_separate: Truy xuất bắt buộc theo luật chỉ cho gạo và bò (G9); các lane khác là chính sách, tách
+    để không áp nhầm. Luật truy xuất gạo (米トレーサビリティ法) yêu cầu 産地 và ghi chép giao dịch ở cả nhập và xuất;
+    có luật chặn riêng.
+- key: E09-02
+  parent: null
+  title: '[F009] Lane bò: mã cá thể đúng 10 chữ số, không tự đệm 0'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - F009-A01
+  - BL192
+  - BR-TRACE-02
+  - US018
+  - SC-001
+  - G7
+  depends_on: []
+  body: |+
+    **Mục tiêu:** Sau khi bỏ khoảng trắng/gạch nối, beef_individual_id phải khớp ^[0-9]{10}$; sai thì BEEF_ID_INVALID với message 「牛の個体識別番号は10桁の数字で入力してください（自動で0埋めしません）」; mã 9/11 chữ số từ migration đi BUSINESS-REVIEW BEEF_ID_INVALID, không bao giờ đệm 0.
+
+    **Spec:** F009-A01, BL192, BR-TRACE-02, US018, SC-001, G7
+
+    **Ghi chú kỹ thuật:** Prototype đã có CHECK ~ '^[0-9]{10}$' ở lots và kiểm form; thêm hàm DB cho RPC nhập/xuất kiểm lại trong transaction.
+
+    **Phụ thuộc:** không; ngoài epic: E02 (SCR012, BL027), E13 (BUSINESS-REVIEW dữ liệu migration)
+
+  acceptance:
+  - CHI-001 với 108345672 (9 số) trả BEEF_ID_INVALID, không lô nào mang 0108345672 (SC-001)
+  - 1083456729 hợp lệ (US018-1); 1083-456-729 chuẩn hóa còn 10 số
+  - Mã 11 chữ số bị từ chối
+  - Không có mã nào được tự đệm 0 ở bất kỳ đường nào
+  constraint: traceability-legal
+  why_separate: Mã bò 10 chữ số không đệm là bẫy nghiệp vụ theo luật truy xuất bò (牛トレーサビリティ法, G7).
+- key: E09-03
+  parent: null
+  title: '[F009] Validate tham số tra cứu và tìm tập lô gốc cho 8 loại khóa'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - F009-A02
+  - FR-F009-201
+  - FR-F009-202
+  - BL194
+  - BL208
+  - MSG-039-01
+  - BL198
+  - ALG-001
+  - US191
+  depends_on: []
+  body: "**Mục tiêu:** \n- Kiểm direction/key_type (FORWARD: LOT_NO, SUPPLIER_LOT, BEEF_ID, RICE_ORIGIN,\
+    \ SKU, SUPPLIER; BACKWARD: CUSTOMER, ORDER_NO), q 1–50 ký tự, BEEF_ID bỏ khoảng trắng/gạch nối rồi\
+    \ đúng 10 số (không đệm), khóa rộng bắt buộc from/to ≤93 ngày và trong 3 năm gần nhất.\n- ALG-001\
+    \ bước 1: FORWARD tìm lô theo số lô, lô NCC, mã bò, xuất xứ gạo + kỳ, SKU + kỳ, NCC + kỳ (qua receipts);\
+    \ BACKWARD tìm theo khách + kỳ giao hoặc số đơn rồi lấy distinct lot_id; đếm trước, >200 lô thì 422\
+    \ TRACE_TOO_MANY_LOTS và không dựng cây; SET LOCAL statement_timeout=55s (504 TRACE_TIMEOUT).\n\n\
+    **Spec:** F009-A02, FR-F009-201, FR-F009-202, BL194, BL208, MSG-039-01, BL198, ALG-001, US191\n\n\
+    **Phụ thuộc:** không; ngoài epic: E14 (index lots, delivery_history, GAP-044)\n\n"
+  acceptance:
+  - 108345672 trả 400 BEEF_ID_INVALID, không truy vấn DB, không thử 0108345672
+  - Khóa rộng thiếu kỳ trả PERIOD_REQUIRED; kỳ 94 ngày trả PERIOD_TOO_LONG; trước 3 năm trả PERIOD_OUT_OF_RETENTION
+  - 1083-456-729 chuẩn hóa còn 1083456729
+  - q rỗng trả QUERY_REQUIRED
+  - '1.300 lô khớp SKU 3 năm: 422 TRACE_TOO_MANY_LOTS trong <5 giây (US191-1)'
+  - Mỗi loại khóa có test với dữ liệu mẫu
+  - Tra ngược theo khách trả cả lô cùng với khách khác của lô đó
+  - Vượt 55 giây trả 504 TRACE_TIMEOUT
+  constraint: traceability-legal
+  why_separate: Chuẩn hóa mã bò và kiểm kỳ là điểm vào của tra cứu truy xuất luật định (bò/gạo).
+- key: E09-04
+  parent: null
+  title: '[F009] ALG-001 dựng cây truy vết: nhập, phân bổ, bốc, giao, hủy, tồn, dòng cân'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A02
+  - F009-A03
+  - FR-F009-203
+  - BL195
+  - BL197
+  - BL199
+  - BL200
+  - ALG-001
+  - SC-003
+  - SC-005
+  - GAP-043
+  depends_on:
+  - E09-03
+  body: |+
+    **Mục tiêu:** Với trang lô hiện tại, truy vấn theo tập id (không N+1) receipts/suppliers phía trên và allocations/loading_checks/delivery_history/pods/lot_events phía dưới; nhánh DELIVERY/LOADED/ALLOCATED/SCRAP/ON_HAND, mỗi nút có thời điểm JST, nguồn, quan hệ; dòng cân nhập = tồn + xuất + hủy + điều chỉnh.
+
+    **Phạm vi:** Số đã giao chỉ tính dòng hiệu lực (v_effective_delivery_history); dòng đã đảo vẫn hiện reversed=true và không cộng vào shipped (BL199). Lô chia 3 khách + tồn + hủy cho 5 nhánh.
+
+    **Spec:** F009-A02, F009-A03, FR-F009-203, BL195, BL197, BL199, BL200, ALG-001, SC-003, SC-005, GAP-043
+
+    **Phụ thuộc:** E09-03; ngoài epic: E04, E05, E06 (nguồn dữ liệu), E03 (lot_events)
+
+  acceptance:
+  - 'Lô chia 3 khách + tồn + hủy: 5 nhánh và balanced=true (SC-003)'
+  - 'Dòng giao có reversal: reversed=true, không vào shipped (SC-005)'
+  - Tra bò trả mọi giao dịch của mọi lô mang mã đó (BL195)
+  - Hàng đã bốc lên xe chưa giao tính vào shipped theo ghi chú [INFERRED]
+  constraint: none
+- key: E09-05
+  parent: null
+  title: '[F009] Điểm đứt BRK-01/02/10, BRK-05/06/07, BRK-08/09'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A02
+  - F009-A03
+  - FR-F009-204
+  - BL196
+  - ALG-002
+  - SC-004
+  - BL200
+  - BL193
+  depends_on:
+  - E09-04
+  - E09-01
+  body: "**Mục tiêu:** \n- Phát hiện BRK-01, BRK-02, BRK-10 kèm side, node_ref, label_ja (リンク切れ：入荷記録なし（移行データ）\
+    \ …) và đánh dấu nút cuối terminal=true.\n- BRK-05: loading_checks PASS nhưng không có giao hiệu lực\
+    \ cho order_line; BRK-06: dòng giao không có pod_id (nguồn SEED/MIGRATION); BRK-07: customer_code\
+    \ không có trong customers và không khớp legacy_codes.\n- BRK-08 khi received ≠ on_hand + shipped\
+    \ + scrapped + adjusted, label 「数量不一致：入荷 {r} ≠ 在庫 {o} + 出荷 {s} + 廃棄 {d} + 調整 {a}」; BRK-09 khi lô nội\
+    \ bộ thiếu liên kết NCC hoặc khách có cấu trúc.\n\n**Spec:** F009-A02, F009-A03, FR-F009-204, BL196,\
+    \ ALG-002, SC-004, BL200, BL193\n\n**Phụ thuộc:** E09-04; ngoài epic: E13 (migration_row_id), E09-04;\
+    \ ngoài epic: E13 (customers.legacy_codes, Unresolved #2), E09-04, E09-01\n\n"
+  acceptance:
+  - Fixture mỗi mã BRK-01/02/10 trả đúng code và label_ja (SC-004)
+  - Lô có receipt_id và supplier_lot_no không có break
+  - Nút kết thúc có terminal=true để UI vẽ 「ここで記録終了」
+  - Fixture mỗi mã trả đúng code, side=DOWN và label_ja (SC-004)
+  - Dòng giao đã đảo không sinh BRK-05; legacy_codes khớp thì không có BRK-07
+  - Lô lệch 1 đơn vị trả BRK-08 với số đúng
+  - Lô cân bằng balanced=true không có BRK-08
+  - BRK-09 chỉ xuất hiện với lane INTERNAL (SC-004)
+  constraint: none
+- key: E09-06
+  parent: null
+  title: '[F009] Điểm đứt BRK-03 thiếu thông tin gạo và BRK-04 mã bò thiếu/sai'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - F009-A02
+  - F009-A03
+  - FR-F009-204
+  - BL196
+  - BL191
+  - BL192
+  - ALG-002
+  - SC-004
+  depends_on:
+  - E09-04
+  - E09-01
+  - E09-02
+  body: |+
+    **Mục tiêu:** BRK-03: lane RICE thiếu rice_origin hoặc rice_trade_ref; BRK-04: lane BEEF thiếu hoặc sai beef_individual_id (dữ liệu migration chờ BUSINESS-REVIEW); không bao giờ suy ra mã bò từ dữ liệu khác.
+
+    **Spec:** F009-A02, F009-A03, FR-F009-204, BL196, BL191, BL192, ALG-002, SC-004
+
+    **Phụ thuộc:** E09-04, E09-01, E09-02
+
+  acceptance:
+  - Fixture BRK-03 và BRK-04 trả đúng code và label_ja (SC-004)
+  - Lô bò mã 9 chữ số từ migration hiện BRK-04, không bị đệm
+  - Lô nội bộ không sinh BRK-03/04
+  constraint: traceability-legal
+  why_separate: Điểm đứt của hai lane luật định là kết quả mà thanh tra đọc; tách để test riêng theo luật.
+- key: E09-07
+  parent: null
+  title: '[F009] GET /api/trace/search và /lots/{id}/graph, audit TRACE_SEARCH'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A02
+  - FR-F009-101
+  - FR-F009-003
+  - BL206
+  - US019
+  - SCR039
+  - PERM090
+  - F009-A03
+  - FR-F009-203
+  - FR-F009-204
+  - BL196
+  - BL200
+  - ALG-001
+  depends_on:
+  - E09-03
+  - E09-04
+  - E09-05
+  - E09-06
+  body: "**Mục tiêu:** \n- Controller ghép validate, tập lô, cây của lô đầu tiên, dòng cân, số break;\
+    \ lot_page/size ≤50; include_reversed; ghi audit_log TRACE_SEARCH (params không có dữ liệu cá nhân,\
+    \ lot_count, duration_ms, result OK/TOO_MANY/TIMEOUT).\n- Trả cây của một lô, phân trang nhánh giao\
+    \ 100/trang (delivery_total), include_reversed; 404 LOT_NOT_FOUND.\n\n**Spec:** F009-A02, FR-F009-101,\
+    \ FR-F009-003, BL206, US019, SCR039, PERM090, F009-A03, FR-F009-203, FR-F009-204, BL196, BL200, ALG-001\n\
+    \n**Phụ thuộc:** E09-03, E09-04, E09-05, E09-06\n\n"
+  acceptance:
+  - Response có search.duration_ms và lots với balance, break_count
+  - audit_log có dòng cho mỗi lần tìm kể cả TOO_MANY/TIMEOUT
+  - Role ngoài ma trận (driver, warehouse_operator, it_admin, master_admin, manager) bị 403
+  - Hai người cùng tra không khóa lẫn nhau
+  - 'Lô giao cho 60 khách: trang 1 có 100 nhánh đầu và delivery_total'
+  - Trang kế trả phần còn lại
+  - Lô không tồn tại trả 404 LOT_NOT_FOUND
+  constraint: none
+- key: E09-08
+  parent: null
+  title: '[F009] Nhiệt độ lô (A4) và xuất CSV truy xuất (A5)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A04
+  - BL207
+  - PERM093
+  - SCR039
+  - F009-A05
+  - FR-F009-205
+  depends_on:
+  - E09-03
+  - E09-07
+  body: "**Mục tiêu:** \n- Từ lịch sử vị trí F003 lấy các khoảng lô ở từng khu, tóm tắt temperature_readings\
+    \ theo khu và khoảng (min/max/số reading/số ô thiếu) bằng index (zone, recorded_at), kèm deviation_lots\
+    \ của lô; chỉ tải khi mở.\n- Xuất cùng tham số A2: mỗi dòng một nút với cột lot_no, sku_code, lane,\
+    \ beef_individual_id, rice_origin, node_type, partner_code, partner_name_ja, qty, at_jst, source,\
+    \ order_no, reversed, break_code, break_label_ja; tên file trace_{key_type}_{q}_{yyyyMMddHHmm}.csv.\n\
+    \n**Phạm vi:** \n- Nếu F003 chưa ghi MOVED thì chỉ dùng vị trí nhập + hiện tại (Unresolved #1).\n\n\
+    **Spec:** F009-A04, BL207, PERM093, SCR039, F009-A05, FR-F009-205\n\n**Phụ thuộc:** E09-03; ngoài\
+    \ epic: E03 (MOVED), E08 (temperature_readings), E09-07\n\n"
+  acceptance:
+  - Lô ở khu C 2 ngày trả segments đúng min/max
+  - Mục tiêu ≤5 giây/lô trên dữ liệu thử
+  - Chỉ qa/auditor gọi được; role khác 403
+  - Lô không có reading trả segments rỗng
+  - Mở trong Excel tiếng Nhật không lỗi font (BOM)
+  - Dòng reversed=true có cờ và không cộng số lượng ở cột tổng
+  - audit_log ghi TRACE_EXPORT
+  - Chỉ qa/auditor gọi được
+  constraint: none
+- key: E09-09
+  parent: null
+  title: '[F009] Mở hồ sơ thu hồi và đối soát số lượng ALG-003 (Q12)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A06
+  - FR-F009-402
+  - BL201
+  - SM-001
+  - US019
+  - GAP-042
+  - PERM091
+  - table:recall_cases
+  - table:recall_case_lots
+  - F009-A07
+  - F009-A09
+  - F009-A10
+  - ALG-003
+  - BL202
+  - Q12
+  depends_on: []
+  body: "**Mục tiêu:** \n- Tạo recall_cases (OPENED, recall_no RCL-YYYY-NNN, due_at mặc định +3 ngày)\
+    \ và recall_case_lots theo ALG-003 bước 1: mỗi lô một dòng WAREHOUSE cho tồn và một dòng cho mỗi khách\
+    \ đã nhận; cảnh báo LOT_IN_OTHER_RECALL nhưng vẫn cho.\n- Tính affected, on_hand, shipped, returned,\
+    \ disposed, unresolved và hai điều kiện eq_system_ok (affected = on_hand + shipped), eq_disposition_ok\
+    \ (affected = returned + disposed + unresolved, unresolved ≥0); lưu formula_version = Q12-ASSUMPTION-1\
+    \ để tính lại khi khách trả lời.\n\n**Phạm vi:** \n- trigger_type SUPPLIER_NOTICE/CUSTOMER_CLAIM/INTERNAL/AUTHORITY/DEVIATION;\
+    \ external_contact_note ≤200 ký tự không ghi số điện thoại cá nhân [INFERRED].\n\n**Spec:** F009-A06,\
+    \ FR-F009-402, BL201, SM-001, US019, GAP-042, PERM091, table:recall_cases, table:recall_case_lots,\
+    \ F009-A07, F009-A09, F009-A10, ALG-003, BL202, Q12\n\n**Phụ thuộc:** ngoài epic: E14 (recall_cases,\
+    \ recall_case_lots), không\n\n"
+  acceptance:
+  - 1–200 lô; 0 hoặc 201 lô bị từ chối
+  - Lô chia 3 khách sinh 3 dòng CUSTOMER và 1 dòng WAREHOUSE
+  - Gửi lặp cùng Idempotency-Key không tạo hai hồ sơ
+  - search_snapshot lưu điều kiện tra cứu lúc mở
+  - 'Bộ số mẫu: affected 200, on_hand 40, shipped 160, returned 70, disposed 50, unresolved 80 cho hai
+    điều kiện true'
+  - Số không cân cho eq_*_ok=false
+  - Hàm thuần, không đọc DB, có test bảng
+  - formula_version trả kèm response
+  constraint: none
+- key: E09-10
+  parent: null
+  title: '[F009] Đọc hồ sơ thu hồi và tasks của hồ sơ'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A07
+  - FR-F009-403
+  - BL202
+  - ALG-003
+  - PERM091
+  - F009-A12
+  - table:recall_tasks
+  depends_on:
+  - E09-09
+  body: "**Mục tiêu:** \n- Danh sách và chi tiết hồ sơ kèm lines, reconciliation, tasks và lịch sử từ\
+    \ audit_log; qa/approver/auditor đọc, sales_ops đọc.\n- Tạo task (title ≤100, assignee_user_id, due_at)\
+    \ và đổi trạng thái OPEN/DONE kèm note, done_at.\n\n**Spec:** F009-A07, FR-F009-403, BL202, ALG-003,\
+    \ PERM091, F009-A12, table:recall_tasks\n\n**Phụ thuộc:** E09-09, E09-09; ngoài epic: E14 (recall_tasks)\n\
+    \n"
+  acceptance:
+  - Chi tiết trả reconciliation đúng theo ALG-003
+  - Role ngoài ma trận bị 403
+  - Lọc theo status/ngày
+  - Chỉ qa tạo/sửa
+  - Task DONE lưu done_at
+  - Task lịch sử hiện trong hồ sơ
+  constraint: none
+- key: E09-11
+  parent: null
+  title: '[F009] RPC scope_recall_case: chốt phạm vi và cách ly lô còn tồn (RECALL)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A08
+  - BL203
+  - SM-001
+  - ADR-0003
+  - SC-007
+  - PERM091
+  depends_on:
+  - E09-09
+  body: |+
+    **Mục tiêu:** Khóa hồ sơ (tầng 0), tính lại số lượng từ dữ liệu hiện tại, chụp on_hand_at_scope và shipped_qty vào từng dòng, gọi F003 một lần với mảng lô available → quarantine (reason RECALL, recall_case_id); lô hold/quarantine chỉ ghi chú; status SCOPED, scoped_at.
+
+    **Spec:** F009-A08, BL203, SM-001, ADR-0003, SC-007, PERM091
+
+    **Ghi chú kỹ thuật:** Thứ tự khóa: recall_cases → F003 change_lot_status (tự khóa order_lines rồi lots theo id). Lô đang được bốc: F003 khóa hàng lô, phần đã lên xe tính shipped.
+
+    **Phụ thuộc:** E09-09; ngoài epic: E03 (F003), E05 (bốc xếp)
+
+  acceptance:
+  - Lô available thành quarantine với reason=RECALL (SC-007)
+  - Hồ sơ không ở OPENED trả 409 RECALL_STATE
+  - row_version lệch trả 409 STALE_VERSION
+  - F003 từ chối thì rollback, hồ sơ vẫn OPENED
+  - Lô đang bốc xếp song song không gây deadlock
+  constraint: none
+- key: E09-12
+  parent: null
+  title: '[F009] Cập nhật dòng thu hồi (trả về/hủy) và ghi đã thông báo, đối soát'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A09
+  - FR-F009-403
+  - BL202
+  - ALG-003
+  - SC-008
+  - F009-A10
+  - BL205
+  - SM-001
+  depends_on:
+  - E09-11
+  - E09-09
+  body: "**Mục tiêu:** \n- Cập nhật returned_qty, disposed_qty (nguyên, ≥0), contact_status NOT_CONTACTED/CONTACTED/CONFIRMED,\
+    \ note; returned + disposed ≤ affected (422 RECALL_QTY_EXCEEDS); dòng WAREHOUSE: disposed ≤ số đã\
+    \ scrapped thật trong F003 [INFERRED].\n- notified: notified_at, method, note, ≥1 file_ids (R1.0 thủ\
+    \ công) chuyển SCOPED→NOTIFIED; reconciled chỉ khi eq_system_ok, eq_disposition_ok và unresolved=0\
+    \ (422 RECALL_NOT_BALANCED) chuyển NOTIFIED→RECONCILED.\n\n**Phạm vi:** \n- Thông báo có version và\
+    \ duyệt là R1.1 (FR-TRC-03, SCR041).\n\n**Spec:** F009-A09, FR-F009-403, BL202, ALG-003, SC-008, F009-A10,\
+    \ BL205, SM-001\n\n**Phụ thuộc:** E09-11, E09-09; ngoài epic: E14 (file_objects)\n\n"
+  acceptance:
+  - returned+disposed > affected trả 422 RECALL_QTY_EXCEEDS (SC-008)
+  - Chỉ khi SCOPED/NOTIFIED
+  - Response trả đối soát mới
+  - Cho nhập số trả trước khi hàng về kho (ghi theo khách báo)
+  - notified thiếu file trả 422
+  - unresolved>0 không cho reconciled (SC-008)
+  - Chuyển trạng thái đúng SM-001
+  - Hồ sơ lưu file 証跡 thông báo
+  constraint: none
+- key: E09-13
+  parent: null
+  title: '[F009] Đề xuất và duyệt đóng thu hồi, ngoại lệ unresolved>0'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A11
+  - FR-F009-404
+  - BL204
+  - SM-001
+  - SC-009
+  - PERM091
+  depends_on:
+  - E09-12
+  body: |+
+    **Mục tiêu:** qa đề xuất đóng kèm close_rationale (exception=true cho phép đóng khi unresolved>0, rationale ≥20 ký tự) tạo approvals RECALL_CLOSE → PENDING_CLOSE; approver khác người mở và người đề xuất duyệt (CLOSED) hoặc từ chối (về RECONCILED hoặc NOTIFIED).
+
+    **Spec:** F009-A11, FR-F009-404, BL204, SM-001, SC-009, PERM091
+
+    **Phụ thuộc:** E09-12; ngoài epic: E01 (approvals dùng chung)
+
+  acceptance:
+  - Người mở tự duyệt bị 403 SAME_ACTOR_NOT_ALLOWED (SC-009)
+  - Đóng thường khi unresolved>0 trả RECALL_NOT_BALANCED
+  - exception=true cần rationale ≥20 ký tự
+  - Từ chối đưa về trạng thái trước đúng cạnh SM-001
+  constraint: none
+- key: E09-14
+  parent: null
+  title: '[F009] Ma trận quyền F009, audit tra cứu, retention 3 năm và legal_hold'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F009
+  spec_refs:
+  - F009-A00
+  - FR-F009-601
+  - FR-F009-602
+  - BL206
+  - BL208
+  - PERM090
+  - PERM091
+  - PERM093
+  depends_on: []
+  body: |+
+    **Mục tiêu:** Áp ma trận A0 (tra cứu: qa, auditor, sales_ops, warehouse_lead, approver; CSV chỉ qa/auditor; thu hồi qa, duyệt approver ≠ người mở/đề xuất), audit mọi lần tra cứu/xuất, báo 「保存期間外」 khi tìm vượt 3 năm và legal_hold chặn purge dữ liệu truy xuất.
+
+    **Spec:** F009-A00, FR-F009-601, FR-F009-602, BL206, BL208, PERM090, PERM091, PERM093
+
+    **Phụ thuộc:** không; ngoài epic: E01, E12 (purge)
+
+  acceptance:
+  - Mỗi ô của ma trận có test (driver, warehouse_operator, it_admin, master_admin, manager nhận 403)
+  - sales_ops chỉ đọc hồ sơ thu hồi
+  - Tìm vượt 3 năm trả PERIOD_OUT_OF_RETENTION
+  - recall_cases.legal_hold=true chặn purge (kiểm ở job F012)
+  constraint: none
+- key: E09-15
+  parent: null
+  title: '[F009] Test hiệu năng tra cứu 8 loại khóa trên bộ dữ liệu NFR-PERF-02'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - feature:F009
+  spec_refs:
+  - F009-A02
+  - BL198
+  - NFR-PERF-02
+  - SC-006
+  - GAP-044
+  depends_on:
+  - E09-07
+  body: |+
+    **Mục tiêu:** Nạp bộ dữ liệu 3 năm (300.000 dòng giao, 2,5 triệu reading), đo 8 loại khóa, ghi EXPLAIN (ANALYZE, BUFFERS) và kiểm index cần thiết có mặt.
+
+    **Spec:** F009-A02, BL198, NFR-PERF-02, SC-006, GAP-044
+
+    **Phụ thuộc:** E09-07; ngoài epic: E14 (index), E15
+
+  acceptance:
+  - p95 ≤10 giây và max <60 giây cho mỗi loại khóa (SC-006)
+  - EXPLAIN không có seq scan trên delivery_history/lots cho khóa hẹp
+  - Báo cáo kèm danh sách index thiếu nếu có
+  constraint: none
+- key: E09-16
+  parent: null
+  title: '[F009] Kịch bản nghiệm thu US018, US019, US191 và fixture 10 điểm đứt'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - US018
+  - US019
+  - US191
+  - SC-001
+  - SC-002
+  - SC-003
+  - SC-004
+  - SC-005
+  - SC-007
+  - SC-008
+  - SC-009
+  - ACC-TRC-01
+  depends_on:
+  - E09-13
+  - E09-08
+  - E09-01
+  body: |+
+    **Mục tiêu:** Bộ test E2E: validator lane (US018), tra ngược khách C-003 → mở hồ sơ → chốt phạm vi → nhập số đến khi cân → đề xuất → duyệt bằng user khác (US019), 1.300 lô → 422 trong <5 giây (US191).
+
+    **Spec:** US018, US019, US191, SC-001, SC-002, SC-003, SC-004, SC-005, SC-007, SC-008, SC-009, ACC-TRC-01
+
+    **Phụ thuộc:** E09-13, E09-08, E09-01; ngoài epic: E15 (UAT)
+
+  acceptance:
+  - Mỗi Acceptance Scenario có test và xanh
+  - Mỗi BRK-01..BRK-10 có fixture
+  - Test khẳng định mã bò 9 chữ số không bao giờ thành 10 chữ số
+  - Báo cáo ánh xạ test ↔ mã BL
+  constraint: traceability-legal
+  why_separate: Nghiệm thu truy xuất luật định (gạo, bò) với ACC-TRC-01.
+- key: E09-17
+  parent: null
+  title: '[F009] Màn SCR039 tra cứu: form, danh sách lô, chọn lô, kết quả'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F009
+  - constraint:traceability-legal
+  spec_refs:
+  - SCR039
+  - US019
+  - US191
+  - FR-F009-101
+  - F009-A02
+  - FR-F009-201
+  - FR-F009-202
+  - BL194
+  - BL198
+  - BL192
+  depends_on:
+  - E09-07
+  body: "**Mục tiêu:** \n- Màn hình tra cứu xuôi/ngược và tạo hồ sơ thu hồi. Cha gom 3 sub-issue.\n- E01–E13:\
+    \ hướng 順方向/逆方向, loại khóa, giá trị (placeholder theo khóa), NCC, kỳ (mặc định 30 ngày, ≤93 ngày),\
+    \ 取消済を表示, 検索/クリア, tóm tắt 「該当ロット n件・所要 x.x秒・リンク切れ m件」, danh sách lô có ⚠ và ✓/✕, chọn lô đưa vào thu\
+    \ hồi (≤200), phân trang 20.\n\n**Spec:** SCR039, US019, US191, FR-F009-101, F009-A02, FR-F009-201,\
+    \ FR-F009-202, BL194, BL198, BL192\n\n**Phụ thuộc:** không, E09-07\n\n"
+  acceptance:
+  - 3 sub-issue hoàn tất
+  - Mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - Các sub-issue ghép lại chạy được end-to-end theo phạm vi của issue cha
+  - Khóa 牛 chỉ nhận 10 chữ số, không đệm 0, hiện MSG-039-02
+  - Khóa rộng thiếu kỳ hiện MSG-039-03; kỳ >93 ngày hiện MSG-039-04
+  - 422 >200 lô hiện MSG-039-06; timeout hiện MSG-039-07
+  - Phím tắt và chọn tất cả hoạt động bằng bàn phím
+  constraint: traceability-legal
+  why_separate: Màn hình nhập mã bò/xuất xứ gạo cần kiểm đầu vào theo luật ở phía client và hiển thị lỗi
+    đúng.
+- key: E09-18
+  parent: null
+  title: '[F009] SCR039: cây truy vết, nút đứt, drawer nhiệt độ, CSV, 回収ケース作成'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F009
+  spec_refs:
+  - SCR039
+  - F009-A02
+  - F009-A03
+  - FR-F009-203
+  - FR-F009-204
+  - BL196
+  - BL197
+  - BL200
+  - F009-A04
+  - F009-A05
+  - F009-A06
+  - BL207
+  - FR-F009-205
+  depends_on:
+  - E09-07
+  - E09-08
+  - E09-09
+  body: "**Mục tiêu:** \n- E14–E19, E21: thẻ lô trung tâm (định danh luật 牛個体識別番号 hoặc 米の産地・取引番号), dòng\
+    \ cân ✓/✕ MSG-039-10, làn 上流/下流 (納品/積込/引当/在庫/廃棄), dòng 取消 gạch ngang, nút kết thúc viền đứt với BRK-01..10\
+    \ và 「ここで記録終了」, badge 逸脱, 「さらに表示」.\n- E20 mở drawer nhiệt độ lô, E22 tải CSV, E23 mở hồ sơ thu hồi\
+    \ với lô đã chọn (khóa khi 0 lô; MSG-039-13).\n\n**Spec:** SCR039, F009-A02, F009-A03, FR-F009-203,\
+    \ FR-F009-204, BL196, BL197, BL200, F009-A04, F009-A05, F009-A06, BL207, FR-F009-205\n\n**Phụ thuộc:**\
+    \ E09-07, E09-08, E09-09\n\n"
+  acceptance:
+  - Mỗi mã BRK hiện đúng nhãn JA
+  - Dòng 取消 gạch ngang và không cộng số
+  - Nhánh giao >100 phân trang bằng A3
+  - Không dựa vào màu đơn thuần để phân biệt break
+  - Drawer chỉ tải khi mở và lỗi hiện MSG-039-12
+  - CSV đúng tham số tìm kiếm hiện tại
+  - Nút khóa khi chưa chọn lô
+  - Chuyển sang SCR040 mang lô đã chọn và search_snapshot
+  constraint: none
+- key: E09-19
+  parent: null
+  title: '[F009] [INFERRED] Màn SCR040 hồ sơ thu hồi và đối soát'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F009
+  spec_refs:
+  - SCR040
+  - F009-A06
+  - F009-A07
+  - F009-A08
+  - F009-A09
+  - F009-A10
+  - F009-A11
+  - F009-A12
+  - FT09-03
+  - US019
+  depends_on:
+  - E09-10
+  - E09-13
+  - E09-12
+  body: |+
+    **Mục tiêu:** Màn hình PC cho qa lập hồ sơ, chốt phạm vi, ghi trả về/hủy/liên hệ theo từng dòng lô × nơi, ghi đã thông báo, xem đối soát, task, đề xuất đóng và approver duyệt/từ chối.
+
+    **Phạm vi:** Chưa có file spec/wireframe riêng cho SCR040 (chỉ screen-list và F009 A6–A12); cần DESIGN/BrSE bổ sung bố cục và thông điệp MSG-040-* (xem gap).
+
+    **Spec:** SCR040, F009-A06, F009-A07, F009-A08, F009-A09, F009-A10, F009-A11, F009-A12, FT09-03, US019
+
+    **Phụ thuộc:** E09-10, E09-13, E09-12; ngoài epic: DESIGN (wireframe SCR040)
+
+  acceptance:
+  - Mọi bước SM-001 thao tác được trên màn
+  - Số đối soát cập nhật ngay sau mỗi lần nhập
+  - Lỗi RECALL_QTY_EXCEEDS và RECALL_NOT_BALANCED hiện thông điệp JA
+  - qa chỉ thấy nút ghi, approver thấy nút duyệt, auditor chỉ đọc
+  constraint: none
+unmapped:
+- spec: F009 FT09-04 thông báo thu hồi có version và duyệt (FR-TRC-03), SCR041, PERM092, bảng recall_notices
+  reason: R1.1 (PREMISE §1, D004). R1.0 chỉ ghi "đã thông báo" thủ công (BL205, issue rc_notify).
+- spec: F009 BL205 phần tạo thông báo có version/duyệt
+  reason: R1.1 như trên; phần ghi tay đã nằm trong issue rc_notify.
+- spec: F009 Chia/đóng gói lại lô, kết nối gateway truy xuất quốc gia (S3-05, A04); trả hàng và claim
+    chi tiết (FT06-05)
+  reason: Ngoài phạm vi R1.0; nếu có chia lô ALG-001 phải đổi sang đệ quy.
+- spec: 'F009 Tạo index/cột/bảng: recall_cases, recall_case_lots, recall_tasks, lots.supplier_lot_no/rice_origin/rice_trade_ref/migration_*,
+    delivery_history.order_line_id/transaction_no, lot_events MOVED…, customers.legacy_codes, index 8
+    loại khóa (GAP-042, 043, 044, 050)'
+  reason: Schema migration thuộc epic E14; issue E09 ghi phụ thuộc.
+- spec: F009 A1 gọi từ F002 (SCR012), F005 (xuất lane gạo), F013 (migration)
+  reason: Việc gọi validator thuộc E02, E05, E13; E09 cung cấp hàm.
+- spec: F009 Purge dữ liệu truy xuất quá 3 năm theo legal_hold (BL208 phần job)
+  reason: Job purge thuộc F012/R1.1; E09 chỉ làm kiểm tra kỳ lưu và cờ.

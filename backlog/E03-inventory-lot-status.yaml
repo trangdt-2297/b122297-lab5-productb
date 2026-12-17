@@ -1,0 +1,623 @@
+epic:
+  id: E03
+  title: F003 Tồn kho & trạng thái lô (SCR018), bảng luật chuyển trạng thái, di chuyển lô
+  spec_refs:
+  - F003
+  - SCR018
+  - ADR-0003
+  - ADR-0004
+  - ADR-0009
+  release: R1.0
+  summary: Trạng thái lô (利用可, 隔離, 保留, 廃棄) chỉ đổi qua một DB function change_lot_status theo bảng cấu
+    hình lot_status_transitions. Cách ly và 保留 chạy ngay, 解除 và 廃棄 cần duyệt người khác; không có đường
+    thả tự động; cách ly giải phóng phân bổ ACTIVE. Thêm di chuyển cả lô trên handheld. Phần schema thuộc
+    E14.
+issues:
+- key: E03-01
+  parent: null
+  title: '[F003] API đọc: bảng chuyển trạng thái A3 và danh sách lô A1'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F003
+  - priority:P0
+  - constraint:expiry-rules
+  spec_refs:
+  - F003-A3
+  - FR-001
+  - BL040
+  - BL041
+  - BL042
+  - GAP-020
+  - table:lot_status_transitions
+  - SCR018-E04
+  - F003-A1
+  - FR-201
+  - F002-D026
+  - SCR017
+  - table:v_lot_effective_dates
+  depends_on: []
+  body: |
+    **Mục tiêu:** `GET /api/lot-status-transitions` trả bảng chuyển hợp lệ đang bật để vẽ sơ đồ E04 trên SCR018 và cho auditor đọc; thay bảng hard-code của prototype bằng cấu hình trong DB.
+    **Phạm vi:** Có: endpoint read-only; xác nhận seed 4 dòng T1-T4 (T1 available sang quarantine, role qa/warehouse_lead, system_allowed; T2 quarantine sang hold, qa; T3 hold sang available và T4 hold sang scrapped cần duyệt, approver_roles {qa, approver}, loại trừ người cách ly, chặn khi có 逸脱 OPEN, T3 chặn khi có 業務確認 truy xuất OPEN); danh sách `reason_codes` theo bước (T1: TEMP_ALARM, PACKAGE_DAMAGE, QUALITY_SUSPECT, RECALL, TRACE_ISSUE, OTHER; T2: REINSPECTION, AWAITING_SUPPLIER, OTHER; T3: REINSPECTION_OK, OTHER; T4: SAFETY_NG, EXPIRED, DAMAGED, OTHER). Không có: UI sửa bảng (R1.0 chỉ sửa bằng migration).
+    **Spec:** A3, BL040, BL041, BL042 (mục 13 functional-spec).
+    **Ghi chú kỹ thuật:** không có dòng `to_status='scrapped'` từ available hoặc quarantine; unique (from_status, to_status).
+    **Phụ thuộc:** bảng và seed `lot_status_transitions` do migration (GAP-020, E14).
+    ---
+    **Gộp thêm — [F003] API A1 danh sách lô cơ bản (ngày hiệu lực từ v_lot_effective_dates):**
+    **Mục tiêu:** `GET /api/lots?sku=&status=&location=&expiry_to=&q=` trả tối đa 200 dòng sắp theo `expiry_date, lot_no`, mỗi dòng có `available = qty_on_hand − qty_allocated`, status, location_code, temp_band, expiry_type, `has_open_deviation`, `pending_approval`.
+    **Phạm vi:** ngày và loại hạn là giá trị hiệu lực đọc từ view `v_lot_effective_dates` (F002 D026), không đọc thẳng `lots`; thêm lọc vị trí so với prototype; mọi role nội bộ trừ driver.
+    **Spec:** A1, FR-201.
+    **Ghi chú kỹ thuật:** tiến hóa từ `listLots` (`lot-service.ts:15-22`); `LOTS_LIST_LIMIT = 200`.
+    **Phụ thuộc:** view `v_lot_effective_dates` (E14, từ F002).
+  acceptance:
+  - Trả đúng 4 dòng T1-T4 với các cờ allowed_roles, system_allowed, requires_approval, exclude_quarantined_by,
+    blocks_on_open_deviation, blocks_on_open_trace_review.
+  - Không có cặp available→scrapped, quarantine→available, scrapped→bất kỳ.
+  - Mọi role nội bộ trừ driver đọc được.
+  - reason_codes khớp danh sách theo bước.
+  - Lô có bản sửa hạn hiển thị hạn mới (version cao nhất), không phải giá trị gốc.
+  - available luôn bằng qty_on_hand − qty_allocated.
+  - Lọc sku, status, location, expiry_to và q (mã lô) hoạt động; không quá 200 dòng.
+  - has_open_deviation và pending_approval đúng với dữ liệu; Driver bị 403.
+  constraint: expiry-rules
+  why_separate: Phải đọc hạn hiệu lực qua view để 賞味期限/消費期限 sửa đúng được hiển thị, tránh đọc cột gốc.
+- key: E03-02
+  parent: null
+  title: '[F003] API A2 chi tiết lô kèm ALG-040 bước hợp lệ và ALG-041 người cách ly'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F003
+  - priority:P0
+  - layer:db
+  spec_refs:
+  - F003-A2
+  - FR-201
+  - FR-202
+  - FR-204
+  - FR-402
+  - FR-403
+  - BL041
+  - BL045
+  - BL046
+  - ALG-040
+  - US003
+  - SCR018
+  - F003-ALG-040
+  - F003-ALG-041
+  - BL043
+  - F002-BL026
+  - table:lots
+  depends_on:
+  - E03-01
+  body: |
+    **Mục tiêu:** `GET /api/lots/{id}` trả lô, SKU, vị trí, `quarantined_by`, `transitions` (qua ALG-040), `reasons`, `pending_approval`, `excluded_approvers`, `open_deviations`, `open_trace_reviews`, phân bổ ACTIVE/LOADED, `events` (mới nhất trước, 100 dòng), `suggested_quarantine_location`.
+    **Phạm vi:** đọc liên kết sang F008 (`deviation_lots`), F004 (business_review_items, allocations) chỉ đọc; FE không tự tính luật, chỉ dùng `allowed` và `blocked_by`.
+    **Spec:** A2, ALG-040.
+    **Ghi chú kỹ thuật:** `LOT_EVENTS_PAGE_SIZE = 100`; ngày hiệu lực đọc từ view, kèm giá trị gốc và số version sửa.
+    **Phụ thuộc:** bảng liên quan của F004/F008 (epic khác).
+    ---
+    **Gộp thêm — [F003] Hàm lot-transition-options (ALG-040) tính bước hợp lệ và lý do bị chặn:**
+    **Mục tiêu:** Hàm thuần trả cho mỗi bước từ trạng thái hiện tại: `allowed`, `requires_approval`, `blocked_by` ∈ NO_ROLE, OPEN_DEVIATION, OPEN_TRACE_REVIEW, PENDING_APPROVAL.
+    **Phạm vi:** đọc `lot_status_transitions` (enabled, from_status = lot.status), tính theo role người dùng, 逸脱 OPEN, 業務確認 truy xuất OPEN, approval PENDING; dùng ở A2 và A4.
+    **Spec:** ALG-040.
+    **Ghi chú kỹ thuật:** `src/modules/inventory/lot-transition-options.ts` (từ `lot-state-machine.ts:21-32`).
+    **Phụ thuộc:** E03-01.
+    ---
+    **Gộp thêm — [F003] Xác định người đã cách ly (ALG-041) và danh sách loại trừ người duyệt:**
+    **Mục tiêu:** Hàm xác định `quarantined_by` dùng cho A2, A4, A6: lấy từ `lots.quarantined_by`; với lô nhập lệch dải bằng `receipts.received_by` (người xác nhận 隔離して登録); SYSTEM thì NULL (không loại trừ thêm ai).
+    **Phạm vi:** cột `quarantined_by/at` được `change_lot_status` set khi đích là quarantine (E03-03); F002 truyền người kiểm khi tạo lô cách ly; dựng `excluded_approver_ids` = {người đề nghị, người cách ly}.
+    **Spec:** ALG-041, BL043.
+    **Ghi chú kỹ thuật:** thay cách suy ra từ `lot_events` của prototype (`lot-service.ts:24-31`).
+    **Phụ thuộc:** cột `lots.quarantined_by` (E14).
+  acceptance:
+  - 'Lô hold có 逸脱 OPEN: T3 và T4 có allowed=false, blocked_by chứa OPEN_DEVIATION kèm link tới case.'
+  - excluded_approvers chứa người cách ly (QUARANTINED_BY).
+  - events sắp mới nhất trước, tối đa 100, có from/to, reason, actor, nguồn.
+  - 'Lô scrapped: transitions rỗng.'
+  - id không tồn tại trả 404.
+  - 'T3 với 業務確認 truy xuất OPEN: blocked_by có OPEN_TRACE_REVIEW; T4 với cùng điều kiện vẫn allowed (BL046).'
+  - 'Người không có role: NO_ROLE; có approval PENDING: PENDING_APPROVAL cho mọi bước.'
+  - Bảng test từng trạng thái (4) x các điều kiện chặn; Lô cách ly bởi K trả quarantined_by = K; lô cách
+    ly bởi SYSTEM trả NULL và không loại trừ ai ngoài người đề nghị; Lô nhập lệch dải trả receipts.received_by;
+    Sau T2 (quarantine sang hold), người cách ly vẫn là K (không bị ghi đè).
+  constraint: none
+  why_separate: ''
+- key: E03-03
+  parent: null
+  title: '[F003] change_lot_status lõi: bảng luật, noop idempotent, chặn thả tự động, lot_events'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F003
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - F003-A6
+  - BL040
+  - BL041
+  - BL044
+  - BL048
+  - BL050
+  - SM-040
+  - SC-040
+  - SC-041
+  - ADR-0009
+  - table:lot_events
+  - BL047
+  - ALG-041
+  - ADR-0003
+  - GAP-020
+  - GAP-021
+  depends_on:
+  - E03-01
+  body: |
+    **Mục tiêu:** Lõi chuyển trạng thái một lô: kiểm `expected_status`, tra `lot_status_transitions`, kiểm cần duyệt, UPDATE, ghi `lot_events` và audit.
+    **Phạm vi:** `expected_status` lệch thì `LOT_STATUS_CONFLICT`; gọi SYSTEM mà lô đã ở trạng thái đích thì noop `{"noop":true}` (idempotent cho alarm lặp), lô `scrapped` thì noop kèm ghi chú; cặp không có trong bảng thì `INVALID_TRANSITION`; `actor_kind='SYSTEM'` chỉ được T1; `to='available'` thiếu cả `approval_id` và `deviation_decision_id` thì `APPROVAL_REQUIRED` (BL044, không có job/rule/tích hợp nào tự thả); UPDATE `status`, `status_changed_at`, `row_version+1`; đích quarantine set `quarantined_by/at`; INSERT `lot_events(STATUS_CHANGE, from, to, reason_code, reason_text, actor_id, approval_id, deviation_id, recall_case_id)` bất biến (BL048); 廃棄 là trạng thái cuối (BL050).
+    **Spec:** A6 các bước 2-5, 7; BL040, BL041, BL044, BL048, BL050.
+    **Ghi chú kỹ thuật:** giữ khung `005-fn-inbound-lot.sql:72-84` (UPDATE có điều kiện status = p_from); `lot_events` append-only (REVOKE UPDATE/DELETE + trigger).
+    **Phụ thuộc:** E03-01; cột mới của `lots` và `lot_events` (E14).
+    ---
+    **Gộp thêm — [F003] Hàm change_lot_status dùng chung (A6, cha):**
+    **Mục tiêu:** DB function `change_lot_status(p jsonb)` (SECURITY DEFINER) là đường duy nhất đổi `lots.status`; app role không có quyền UPDATE. Issue cha, không tự chấm; làm qua ba issue con.
+    **Phạm vi:** gọi bởi A4 (T1/T2), A5, F008 (alarm, quyết định 逸脱), F009 (thu hồi); chữ ký wrapper `change_lot_status(lot, to, reason, actor, deviation_id)` tương thích lời gọi của F008/F009.
+    **Spec:** A6, SM-040.
+    **Ghi chú kỹ thuật:** thứ tự khóa ADR-0003 mục 2.7: `order_lines` → `lots` theo id → `allocations`.
+  acceptance:
+  - '16 cặp from→to: chỉ T1-T4 qua được, còn lại INVALID_TRANSITION (SC-040).'
+  - Gọi to=available không có approval_id lẫn deviation_decision_id trả APPROVAL_REQUIRED (SC-041).
+  - SYSTEM gọi T3 hoặc T4 bị từ chối; SYSTEM gọi T1 lên lô đã quarantine trả noop và không ghi lot_events
+    mới.
+  - 'Hai cuộc gọi đồng thời đổi cùng lô: bên sau nhận LOT_STATUS_CONFLICT.'
+  - Mỗi chuyển đúng một lot_events và một audit; UPDATE trực tiếp lots.status bằng app role bị chặn.
+  constraint: temp-zones
+  why_separate: Cổng không có đường thả tự động cho lô cách ly do nhiệt/truy xuất, kiểm ở DB chứ không
+    ở UI.
+- key: E03-04
+  parent: null
+  title: '[F003] change_lot_status: nhận mảng lô, khóa order_lines → lots → allocations, retry'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F003
+  - priority:P0
+  spec_refs:
+  - F003-A6
+  - ADR-0003
+  - F004-A18
+  - F008-A15
+  - F009
+  - BL047
+  - SC-042
+  depends_on:
+  - E03-03
+  body: |
+    **Mục tiêu:** Hàm nhận một hoặc nhiều lô (`lot_ids[]`, bản một lô là wrapper) và khóa đúng thứ tự để không deadlock với phân bổ F004 và thao tác hàng loạt F008/F009.
+    **Phạm vi:** đích quarantine/hold: bước 0 đọc không khóa tập `order_line_id` của allocations ACTIVE rồi `SELECT … FROM order_lines WHERE id = ANY(:ids) ORDER BY id FOR UPDATE`; bước 1 `SELECT … FROM lots WHERE id = ANY($1) ORDER BY id FOR UPDATE`; người gọi đổi nhiều lô trong một giao dịch phải gọi một lần với cả mảng; phân bổ ACTIVE mới sinh giữa bước 0 và 1 thì F004 khóa dòng đơn bằng NOWAIT, `55P03` thì rollback và thử lại (≤3 lần cho `40P01/55P03`).
+    **Spec:** A6 Rule 0-1; mục 3.3 edge case; ADR-0003 mục 2.7 và mục 5 (không deadlock chéo module).
+    **Ghi chú kỹ thuật:** cần test tải 20 luồng `run_allocation` + 5 luồng cách ly hàng loạt + 5 luồng bốc xếp trong 10 phút, 0 lỗi `40P01` lọt ra API (ADR-0003 mục 5).
+    **Phụ thuộc:** E03-03; F004 (khóa order_lines NOWAIT) thuộc epic E04.
+  acceptance:
+  - 'Cách ly 5 lô trong một lần gọi với mảng: khóa theo thứ tự id, không deadlock khi chạy song song với
+    phân bổ cùng SKU.'
+  - 'Test tải ADR-0003: 0 lỗi 40P01 lọt ra API.'
+  - Rơi vào 55P03 thì rollback và thử lại tối đa 3 lần; sau đó báo lỗi rõ.
+  - Có test gọi hai lần lặp từng lô (anti-pattern) chứng minh vì sao phải dùng mảng.
+  constraint: none
+  why_separate: ''
+- key: E03-05
+  parent: null
+  title: '[F003] change_lot_status: cách ly hủy phân bổ ACTIVE qua F004, cảnh báo LOADED'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F003
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - F003-A6
+  - BL047
+  - BL053
+  - F004-A18
+  - F004-BL089
+  - FR-INV-05
+  - SC-042
+  - GAP-021
+  depends_on:
+  - E03-03
+  body: |
+    **Mục tiêu:** Khi `to='quarantine'`, gọi helper duy nhất của F004 `fn_release_allocations_for_lot(lot_id, to, actor, correlation_id)`: phân bổ ACTIVE thành `CANCELLED` (`cancelled_reason='LOT_STATUS_CHANGED'`), trả `qty_allocated`, dòng đơn về `UNALLOCATED`; phân bổ LOADED giữ nguyên và trả `loaded_warnings`.
+    **Phạm vi:** thêm cảnh báo vào kết quả và `lot_events(ALLOCATION_LOADED_WARNING)`; trả `{lot, released_allocations, loaded_allocation_warnings}`; F003 không UPDATE trực tiếp bảng của F004.
+    **Spec:** A6 bước 6, BL047.
+    **Ghi chú kỹ thuật:** sửa lỗ hổng prototype: cách ly chỉ đổi `lots.status`, không hủy allocation (GAP-021); helper do F004 cung cấp.
+    **Phụ thuộc:** E03-03; helper F004 A18 (epic E04), enum `CANCELLED` / `LOT_STATUS_CHANGED` (GAP-021, E14).
+  acceptance:
+  - 'Lô có 2 phân bổ ACTIVE + 1 LOADED: T1 cho 2 phân bổ CANCELLED, qty_allocated = qty LOADED, 1 cảnh
+    báo (SC-042).'
+  - Dòng đơn của phân bổ bị hủy về UNALLOCATED với lý do LOT_STATUS_CHANGED.
+  - Không có câu UPDATE trực tiếp lên allocations/order_lines từ F003 (test grep hoặc quyền).
+  - Lỗi helper thì rollback cả đổi trạng thái.
+  constraint: temp-zones
+  why_separate: Cách ly hàng lệch nhiệt phải chặn ngay phân bổ để không giao hàng cách ly, cần test riêng.
+- key: E03-06
+  parent: null
+  title: '[F003] API A4 đề nghị chuyển trạng thái: T1/T2 chạy ngay, T3/T4 tạo yêu cầu duyệt'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F003
+  - priority:P0
+  - layer:db
+  - constraint:temp-zones
+  spec_refs:
+  - F003-A0
+  - F003-A4
+  - FR-202
+  - FR-203
+  - FR-401
+  - BL041
+  - BL042
+  - BL045
+  - BL046
+  - BL049
+  - BL053
+  - BL054
+  - SM-040
+  - US003
+  - US120
+  - SCR018
+  - BL043
+  - BL044
+  - ADR-0004
+  - table:approvals
+  - GAP-006
+  depends_on:
+  - E03-02
+  - E03-03
+  - E01-01
+  - E01-11
+  body: |
+    **Mục tiêu:** `POST /api/lots/{id}/status-changes` kiểm role và input rồi, với bước không cần duyệt (T1 隔離, T2 保留), gọi `change_lot_status` và trả 200 kèm `released_allocations`, `loaded_allocation_warnings`, `suggested_quarantine_location`.
+    **Phạm vi:** `transition_code`, `to`, `reason_code`, `reason_text` (trim ≥5 ký tự: `REASON_REQUIRED` / `REASON_TOO_SHORT`), `expected_status`, `row_version`; cặp không có trong bảng thì 422 `INVALID_TRANSITION` (MSG-018-05); trạng thái hoặc row_version lệch thì 409 `LOT_STATUS_CONFLICT` (MSG-018-09); sai role thì 403 `FORBIDDEN` (MSG-018-10; T1 qa và warehouse_lead, T2 chỉ qa); lô scrapped thì 422 (MSG-018-12); BL053 trả vị trí cách ly cùng dải để di chuyển vật lý (trạng thái hệ thống không phụ thuộc đã di chuyển hay chưa). Idempotency-Key bắt buộc.
+    **Spec:** A4 (T1, T2), BL041, BL042, BL053, BL054.
+    **Ghi chú kỹ thuật:** nhánh T3/T4 ở E03-06.
+    **Phụ thuộc:** E03-02, E03-03, E01-01, E01-01.
+    ---
+    **Gộp thêm — [F003] A4 nhánh T3/T4: request_lot_status_change tạo yêu cầu duyệt 解除/廃棄:**
+    **Mục tiêu:** Với T3 (解除) và T4 (廃棄), gọi `request_lot_status_change(p)` tạo approval, trả 202 và không đổi trạng thái lô (vẫn hold).
+    **Phạm vi:** BL045: có 逸脱 OPEN thì 409 `OPEN_DEVIATION_EXISTS` (MSG-018-06), hướng sang SCR037; BL046: T3 có 業務確認 truy xuất OPEN thì 409 `OPEN_TRACE_REVIEW_EXISTS` (MSG-018-07), T4 vẫn được; BL049: đã có PENDING thì 409 `PENDING_APPROVAL_EXISTS` (MSG-018-11); `approvals(target_type='LOT_STATUS_CHANGE', target_id=lot_id, action='RELEASE'|'SCRAP', payload={transition_code, from, to, reason_code, reason_text, row_version}, approver_roles={qa,approver}, excluded_approver_ids={actor, quarantined_by})`; `lot_events(STATUS_CHANGE_REQUESTED)`; audit; trả `{approval_no, status:'PENDING'}`.
+    **Spec:** A4 (T3, T4), BL043, BL044, BL045, BL046, BL049.
+    **Ghi chú kỹ thuật:** lô có 逸脱 mở đi đường F008 BL180 (approver ở SCR037), không đi đường này; người đề nghị rút được bằng F001 A20.
+    **Phụ thuộc:** E03-06, E01-11; migration approvals (GAP-006, E14).
+  acceptance:
+  - 'warehouse_lead cách ly lô available: 200, lô quarantine, quarantined_by = người đó.'
+  - warehouse_lead gọi T2 bị 403.
+  - reason_text 4 ký tự trả REASON_TOO_SHORT; reason_code ngoài danh sách của bước trả lỗi.
+  - Gửi lại cùng Idempotency-Key trả kết quả lần đầu, không ghi sự kiện thứ hai.
+  - Request có expected_status cũ trả 409 LOT_STATUS_CONFLICT.
+  - 'Lô hold có 逸脱 OPEN: T3 và T4 trả 409 OPEN_DEVIATION_EXISTS.'
+  - 'Lô hold có BEEF_ID_INVALID mở: T3 trả OPEN_TRACE_REVIEW_EXISTS, T4 qua.'
+  - Yêu cầu hợp lệ trả 202, lô vẫn hold, approvals có excluded_approver_ids chứa người đề nghị và người
+    cách ly; Yêu cầu thứ hai khi còn PENDING trả 409 PENDING_APPROVAL_EXISTS; Lô scrapped gọi bất kỳ bước
+    nào trả INVALID_TRANSITION.
+  constraint: temp-zones
+  why_separate: Thả hoặc hủy lô cách ly là kiểm soát an toàn thực phẩm theo dải nhiệt, bắt buộc có duyệt
+    người khác.
+- key: E03-07
+  parent: null
+  title: '[F003] Handler apply_lot_status_change (A5) và test tích hợp trạng thái lô'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F003
+  - constraint:temp-zones
+  - priority:P0
+  - layer:test
+  - role:qa
+  spec_refs:
+  - F003-A5
+  - BL043
+  - BL044
+  - BL045
+  - BL046
+  - BL049
+  - SM-040
+  - SC-043
+  - US003
+  - F008-BL180
+  - ADR-0003
+  - SC-040
+  - SC-041
+  - SC-042
+  - SC-044
+  - US120
+  - US121
+  - BL041
+  - BL047
+  - BL051
+  depends_on:
+  - E03-06
+  - E01-11
+  - E03-04
+  - E03-05
+  - E03-08
+  body: |
+    **Mục tiêu:** `apply_lot_status_change(p_approval_id, p_actor, p_decision)` gọi từ F001 A18 (APPROVE) và A19 (REJECT).
+    **Phạm vi:** APPROVE: khóa lô; kiểm lại `status = payload.from` và `row_version` (lệch thì 409 `LOT_STATUS_CONFLICT`, approval vẫn PENDING để người duyệt trả lại); kiểm lại BL045/BL046 tại lúc duyệt; gọi `change_lot_status` với `approval_id` (đường duy nhất đưa lô về available, ngoài quyết định 逸脱 của F008, BL044). REJECT: không đổi trạng thái (lô vẫn hold), ghi `lot_events(STATUS_CHANGE_REJECTED)`. Ghi `lot_events(STATUS_CHANGE, approved_by)`.
+    **Spec:** A5, BL043-BL046, BL049.
+    **Ghi chú kỹ thuật:** F001 A18 đã kiểm người duyệt khác người đề nghị và không thuộc excluded_approver_ids (BL043); quyết định 逸脱 của F008 truyền `deviation_decision_id` và tự kiểm maker-checker.
+    **Phụ thuộc:** E03-06, E01-11, E01-11.
+    ---
+    **Gộp thêm — [F003] Test tích hợp trạng thái lô và di chuyển (SC-040..SC-044, US003, US120, US121):**
+    **Mục tiêu:** Chứng minh luật chuyển trạng thái và di chuyển bằng test DB và API thật.
+    **Phạm vi:** SC-040 (16 cặp), SC-041 (không thả tự động), SC-042 (cách ly giải phóng phân bổ), SC-043 (người cách ly duyệt bị từ chối), SC-044 (di chuyển sai dải), US003 (K cách ly, A đề nghị T3, K thử duyệt 403, B duyệt 200), kịch bản cách ly song song với phân bổ (edge A4/A6, retry), alarm lặp thì noop. Test từng đơn vị nằm ở issue chức năng.
+    **Spec:** mục 5.1 technical-spec F003, mục 3.3 edge cases.
+    **Ghi chú kỹ thuật:** cần dữ liệu và hàm F004/F008 thật hoặc fixture mức DB.
+    **Phụ thuộc:** E03-04, E03-05, E03-07, E03-08.
+  acceptance:
+  - 'Người cách ly K có role approver duyệt T3: 403 SELF_APPROVAL_NOT_ALLOWED (SC-043).'
+  - 'Người khác (qa) duyệt T3: lô available, lot_events STATUS_CHANGE có approved_by.'
+  - 'Lô đã bị cách ly lại hoặc đổi trạng thái sau khi đề nghị: 409, approval vẫn PENDING.'
+  - 'Có 逸脱 OPEN hoặc 業務確認 OPEN lúc duyệt: bị chặn đúng mã.'
+  - 'REJECT: lô vẫn hold, có lot_events STATUS_CHANGE_REJECTED.'
+  - SC-040..SC-044 xanh và thất bại khi bỏ guard tương ứng.
+  - US003 pass đủ ba bước.
+  - 'Test song song cách ly 5 lô và phân bổ cùng SKU: không deadlock lọt ra, kết quả nhất quán; Gọi cách
+    ly lô scrapped bởi SYSTEM trả noop.'
+  constraint: temp-zones
+  why_separate: Cổng cuối thả/hủy lô cách ly; người duyệt khác người cách ly là điều kiện an toàn. Nghiệm
+    thu cổng cách ly và thả lô theo dải nhiệt.
+- key: E03-08
+  parent: null
+  title: '[F003] API A7 di chuyển cả lô (move_lot) có kiểm dải nhiệt và không âm kho'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:api
+  - layer:db
+  - role:be
+  - feature:F003
+  - constraint:temp-zones
+  - priority:P0
+  - layer:mixed
+  spec_refs:
+  - F003-A7
+  - FR-002
+  - FR-404
+  - BL050
+  - BL051
+  - BL052
+  - BL055
+  - D041
+  - D042
+  - SC-044
+  - US121
+  - GAP-049
+  - SCR016
+  depends_on:
+  - E01-01
+  body: |
+    **Mục tiêu:** `POST /api/inventory/moves` (lot_no, from_location_code, to_location_code, qty, row_version) gọi DB function `move_lot` đổi `lots.location_code` của cả lô và ghi `lot_events(MOVED, from_location, to_location, qty, device_id)`.
+    **Phạm vi:** `from_location_code` ≠ vị trí hiện tại thì 409 `LOT_LOCATION_CONFLICT`; BL052: `qty` ≠ `qty_on_hand` thì 422 `PARTIAL_MOVE_NOT_SUPPORTED`, `qty_on_hand = 0` thì 422 `NEGATIVE_STOCK`; BL051: dải vị trí đích ≠ dải SKU thì 422 `LOCATION_BAND_MISMATCH` (không mở 逸脱, D042), lô quarantine/hold tới vị trí không cách ly thì `QUARANTINE_LOT_NEEDS_Q_LOCATION`, lô available tới vị trí cách ly thì `AVAILABLE_LOT_TO_Q_LOCATION`, lô scrapped thì `SCRAPPED_LOT_IMMOVABLE` (BL050); không thay đổi gì khi bị từ chối (không có lot_events mới); lô có phân bổ ACTIVE vẫn di chuyển (phân bổ đi theo lô); lô có approval PENDING vẫn di chuyển; header `X-Device-Id` ghi `device_id` (BL055); Idempotency-Key; online-only. Không có: chia lô (R1.1).
+    **Spec:** A7, BL050-BL052, BL055.
+    **Ghi chú kỹ thuật:** role warehouse_operator, warehouse_lead; `row_version+1`; sửa thiếu `MOVED` ở prototype (GAP-049, E14).
+    **Phụ thuộc:** E01-01; cột/enum `MOVED` và `from_location/to_location` (GAP-049, E14).
+  acceptance:
+  - 'Lô FRO sang C-Q-01: 422 LOCATION_BAND_MISMATCH, không có lot_events mới (SC-044).'
+  - 'qty 40 trong khi qty_on_hand 60: PARTIAL_MOVE_NOT_SUPPORTED.'
+  - Lô quarantine sang vị trí thường và lô available sang vị trí cách ly đều bị từ chối đúng mã.
+  - 'Di chuyển hợp lệ: location_code mới, row_version+1, lot_events MOVED có from/to/qty/device_id.'
+  - Lô scrapped không di chuyển được; gửi lại cùng Idempotency-Key không ghi thêm.
+  constraint: temp-zones
+  why_separate: Cùng dải nhiệt khi di chuyển và vị trí cách ly là rule nhiệt theo dải với test riêng từng
+    nhánh.
+- key: E03-09
+  parent: null
+  title: '[F003] SCR018 chi tiết lô và form đổi trạng thái'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F003
+  - priority:P0
+  - constraint:temp-zones
+  spec_refs:
+  - SCR018
+  - F003-A2
+  - F003-A3
+  - BL040
+  - BL041
+  - BL048
+  - SCR018-E01
+  - SCR018-E02
+  - SCR018-E03
+  - SCR018-E04
+  - SCR018-E14
+  - SCR018-E19
+  - SCR018-E12
+  - SCR018-E20
+  - F003-A4
+  - BL042
+  - BL045
+  - BL046
+  - BL047
+  - BL053
+  - SCR018-E05
+  - SCR018-E06
+  - SCR018-E07
+  - SCR018-E08
+  - SCR018-E09
+  - SCR018-E10
+  - SCR018-E11
+  depends_on:
+  - E03-02
+  - E03-01
+  - E03-06
+  body: |
+    **Mục tiêu:** Màn `/inventory/{lotId}/status` hiện đầy đủ một lô để người dùng quyết định.
+    **Phạm vi:** E01 tiêu đề lô; E02 badge 利用可/隔離/保留/廃棄 (xanh lá/đỏ/cam/xám) kèm 承認待ち; E03 bảng thuộc tính (品目, 温度帯, 期限種別 và 期限日 với nhãn 賞味期限/消費期限 theo loại, 製造日, 仕入先/ロット, 個体識別番号/産地, 数量, 引当, 位置); E04 sơ đồ 4 trạng thái từ A3 (mũi tên hợp lệ có nhãn 隔離/保留/解除(承認)/廃棄(承認), không có mũi tên 利用可→廃棄); E14 người không được duyệt; E19 lịch sử (日時, 種別, 変更前→変更後, 理由, 実行者, 承認者, 発生元); E12 banner lô đã hủy (MSG-018-12); E20 banner lỗi. Hạn hiển thị là giá trị hiệu lực kèm dấu nếu đã sửa.
+    **Spec:** SCR018 mục 3.
+    **Ghi chú kỹ thuật:** PC ≥1366x768; chỉ hiển thị, không tự tính luật.
+    **Phụ thuộc:** E03-02, E03-01.
+    ---
+    **Gộp thêm — [F003] SCR018 form đổi trạng thái: chọn bước, lý do, tác động, chặn 逸脱/業務確認 (E05-E12):**
+    **Mục tiêu:** Form chọn bước chuyển hợp lệ, nhập lý do, xem tác động và gửi.
+    **Phạm vi:** E05 radio card theo `transitions` (thẻ không được phép hiện xám kèm lý do); E06 `reason_code` theo bước; E07 textarea 5-500 ký tự (MSG-018-03/04); E08 tác động (T1: 「有効な引当 {n}件 が解除されます（受注明細は引当不可に戻ります）」, 「積込済 {m}件 は出荷判断が必要です」); E09 nhãn 「状態を変更」 hoặc 「承認申請」 theo requires_approval, hộp xác nhận (T1 đỏ), disabled tới khi E05-E07 hợp lệ, MSG-018-01; E10 chặn 逸脱 OPEN với link 「逸脱ケースを開く」; E11 chặn T3 do 業務確認 truy xuất với link SCR023; sau cách ly nhắc vị trí cách ly cùng dải (BL053); xử lý MSG-018-05/-09/-10/-11.
+    **Spec:** SCR018 mục 3, 4, 6.
+    **Ghi chú kỹ thuật:** FE chỉ dùng `allowed` và `blocked_by` từ A2; Idempotency-Key sinh khi mở form.
+    **Phụ thuộc:** E03-09, E03-06, E03-06.
+  acceptance:
+  - Mở lô hold hiển thị đúng badge cam, sơ đồ tô đậm hold, chỉ có mũi tên T3 và T4.
+  - Nhãn ô hạn là 賞味期限 hoặc 消費期限 theo loại hạn của lô; lô đã sửa hạn hiển thị giá trị hiệu lực và dấu
+    hiệu đã sửa.
+  - Lịch sử hiển thị đủ cột và nguồn (手動/入荷/アラーム...).
+  - 'Lô scrapped: banner MSG-018-12 và không có thao tác.'
+  - Role driver không vào được.
+  - 'Lô available: chỉ thẻ 隔離 chọn được; thẻ khác không tồn tại.'
+  - 'reason_text 4 ký tự: MSG-018-04 và E09 disabled.'
+  - 'Lô hold có 逸脱 OPEN: thẻ T3/T4 xám với lý do và link tới SCR037; E08 hiện đúng số phân bổ ACTIVE và
+    LOADED trước khi gửi T1; Sau T1 thành công hiện vị trí cách ly cùng dải (A-Q-01, C-Q-01 hoặc F-Q-01).'
+  constraint: temp-zones
+  why_separate: Hiển thị chặn thả/hủy lô cách ly và nhắc vị trí cách ly theo dải nhiệt.
+- key: E03-10
+  parent: null
+  title: '[F003] SCR018 khung duyệt 解除/廃棄: xem yêu cầu, duyệt, 差戻し, rút (E13-E18)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F003
+  - priority:P0
+  spec_refs:
+  - SCR018
+  - F003-A4
+  - F003-A5
+  - BL043
+  - BL049
+  - SCR018-E13
+  - SCR018-E14
+  - SCR018-E15
+  - SCR018-E16
+  - SCR018-E17
+  - SCR018-E18
+  - F001-A18
+  - F001-A19
+  - F001-A20
+  depends_on:
+  - E03-09
+  - E03-07
+  - E01-11
+  body: |
+    **Mục tiêu:** Khung hiển thị yêu cầu chờ duyệt và các nút của approver/người đề nghị.
+    **Phạm vi:** E13 (承認番号, 申請内容 từ→đến, 理由区分・詳細, 申請者, 申請日時); E14 liệt kê người không được duyệt (申請者 + 隔離者 kèm lý do); E15 comment bắt buộc khi 差戻し (MSG-018-13); E16 承認 (role qa/approver, MFA, không thuộc E14, không có 逸脱/業務確認 mở; ẩn nút cho người bị loại, MSG-018-08); E17 差戻し (MSG-018-15, lô vẫn 保留); E18 申請取下げ chỉ người đề nghị (MSG-018-16). Gọi `POST /api/approvals/{id}/approve|reject|cancel` của F001.
+    **Spec:** SCR018 mục 3, 4; BL043, BL049.
+    **Ghi chú kỹ thuật:** lô có 逸脱 mở không duyệt ở màn này mà ở SCR037.
+    **Phụ thuộc:** E03-09, E03-07, E01-11, E01-11.
+  acceptance:
+  - Người cách ly và người đề nghị không thấy nút 承認/差戻し, có ghi chú vì sao.
+  - 'qa khác bấm 承認: lô thành 利用可 (T3) hoặc 廃棄 (T4), lịch sử có dòng duyệt.'
+  - 差戻し không comment bị chặn MSG-018-13; sau 差戻し lô vẫn 保留.
+  - 'Người đề nghị rút yêu cầu: khung biến mất, MSG-018-16.'
+  constraint: none
+  why_separate: ''
+- key: E03-11
+  parent: null
+  title: '[F003] SCR017 tra cứu tồn và danh sách/chi tiết lô cơ bản (lối vào SCR018)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F003
+  - priority:P0
+  spec_refs:
+  - SCR017
+  - F003-A1
+  - F003-A2
+  - FR-201
+  - US110
+  - SC-17
+  depends_on:
+  - E03-01
+  - E03-02
+  body: |
+    **Mục tiêu:** Màn tra cứu tồn (PC) liệt kê lô với bộ lọc cơ bản và mở chi tiết/dòng thời gian lô; là lối vào SCR018, SCR039 và nơi gửi yêu cầu sửa lô (F002 A7).
+    **Phạm vi:** Có: bảng lô (A1), bộ lọc sku/status/location/expiry_to/q, chi tiết lô cơ bản, link sang SCR018, nút gửi yêu cầu sửa lô cho warehouse_lead/qa gọi `POST /api/lots/{id}/corrections` (E02-13). Không có: tra cứu nâng cao (FT03-05, R1.1).
+    **Spec:** screen-list SCR017 (R1.0 [INFERRED]), F003 A1/A2, F002 A7, US110.
+    **Ghi chú kỹ thuật:** không có spec màn hình chi tiết (chỉ mô tả ngắn ở screen-list); bố cục theo giả định, cần xác nhận (xem gaps file).
+    **Phụ thuộc:** E03-01, E03-02.
+  acceptance:
+  - Hiển thị danh sách ≤200 dòng với status, vị trí, hạn hiệu lực, available.
+  - Từ một dòng mở được SCR018 của lô.
+  - warehouse_lead/qa thấy nút yêu cầu sửa lô; lô đã phân bổ hiển thị lỗi 「引当・出荷済みのロットは修正できません」 khi gửi.
+  - Role chỉ xem không thấy nút ghi.
+  constraint: none
+  why_separate: ''
+- key: E03-12
+  parent: null
+  title: '[F003] SCR016 di chuyển lô trên HT: quét lô và vị trí đích'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F003
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - SCR016
+  - F003-A7
+  - FR-002
+  - FR-404
+  - BL051
+  - BL052
+  - BL055
+  - US121
+  - SC-16
+  depends_on:
+  - E03-08
+  body: |
+    **Mục tiêu:** Màn handheld di chuyển cả lô: quét mã lô và vị trí đích, hiển thị vị trí nguồn, qty cả lô, xác nhận và kết quả.
+    **Phạm vi:** quét keyboard wedge, hiển thị lỗi theo mã (LOT_LOCATION_CONFLICT, PARTIAL_MOVE_NOT_SUPPORTED, NEGATIVE_STOCK, LOCATION_BAND_MISMATCH, QUARANTINE_LOT_NEEDS_Q_LOCATION, AVAILABLE_LOT_TO_Q_LOCATION, SCRAPPED_LOT_IMMOVABLE); chỉ online (khóa nút khi mất mạng, BL055); Idempotency-Key; `X-Device-Id`.
+    **Spec:** screen-list SCR016 (R1.0), F003 A7, US121.
+    **Ghi chú kỹ thuật:** không có spec màn hình chi tiết (chỉ mô tả ngắn); thông điệp tiếng Nhật chưa có MSG-016-xx [INFERRED] (xem gaps file).
+    **Phụ thuộc:** E03-08.
+  acceptance:
+  - 'Quét lô và vị trí đích hợp lệ: hiện kết quả mới, vị trí lô đổi.'
+  - Mỗi mã lỗi của A7 có thông báo phân biệt, không đổi dữ liệu.
+  - 'Mất mạng: nút xác nhận bị khóa, dữ liệu quét giữ trên màn hình.'
+  - Số lượng không nhập tay (luôn cả lô); chỉ hiển thị qty_on_hand.
+  constraint: temp-zones
+  why_separate: UI di chuyển phải phản ánh kiểm cùng dải nhiệt và vị trí cách ly.
+unmapped:
+- spec: F003 FT03-01 put-away gợi ý
+  reason: R1.1 (functional-spec F003 Non-Scope).
+- spec: F003 FT03-04 kiểm kê mù
+  reason: R1.1.
+- spec: F003 FT03-05 tra cứu tồn nâng cao
+  reason: R1.1; chỉ tra cứu cơ bản SCR017 ở R1.0 (E03-17).
+- spec: F003 chia lô, cách ly hoặc di chuyển một phần lô (D041)
+  reason: R1.1; R1.0 chỉ cả lô (RISK-04).
+- spec: F003 UI sửa bảng lot_status_transitions
+  reason: R1.0 không có UI, chỉ sửa bằng migration (technical-spec mục 4.2).
+- spec: F003 lot_events LOADED/UNLOADED qua fn_lot_event_append
+  reason: Do F005 ghi; thuộc epic bốc xếp, không phải action F003.
+- spec: F003 SCR037 quyết định 逸脱 và thả lô theo F008 BL180/BL179
+  reason: Thuộc F008; F003 chỉ chặn T3/T4 khi có 逸脱 OPEN (E03-11) và cung cấp change_lot_status (E03-07).

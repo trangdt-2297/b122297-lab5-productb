@@ -1,0 +1,202 @@
+{
+ "E16-01": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 1,
+  "owner": "BrSE-1",
+  "planned_day": 1
+ },
+ "E16-02": {
+  "status": "Done",
+  "hours": 2.5,
+  "swp": 1,
+  "day_done": 2,
+  "owner": "BrSE-1",
+  "planned_day": 2
+ },
+ "E16-03": {
+  "status": "Done",
+  "hours": 5.0,
+  "swp": 2,
+  "day_done": 2,
+  "owner": "BrSE-1",
+  "planned_day": 2
+ },
+ "E16-04": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 3,
+  "owner": "BrSE-1",
+  "planned_day": 3
+ },
+ "E16-05": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 4,
+  "owner": "BrSE-1",
+  "planned_day": 4
+ },
+ "E16-06": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 4,
+  "owner": "BrSE-1",
+  "planned_day": 4
+ },
+ "E16-07": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 5,
+  "owner": "BrSE-1",
+  "planned_day": 5
+ },
+ "E16-08": {
+  "status": "Done",
+  "hours": 4.0,
+  "swp": 2,
+  "day_done": 5,
+  "owner": "BrSE-1",
+  "planned_day": 5
+ },
+ "E16-09": {
+  "status": "Done",
+  "hours": 2.0,
+  "swp": 1,
+  "day_done": 6,
+  "owner": "BrSE-1",
+  "planned_day": 6
+ },
+ "E16-10": {
+  "status": "Done",
+  "hours": 2.0,
+  "swp": 1,
+  "day_done": 6,
+  "owner": "BrSE-1",
+  "planned_day": 6
+ },
+ "E16-11": {
+  "status": "In progress",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": null,
+  "owner": "BrSE-1",
+  "planned_day": 8
+ },
+ "E16-12": {
+  "status": "Ready",
+  "hours": 8.0,
+  "swp": 4,
+  "day_done": null,
+  "owner": "BrSE-1",
+  "planned_day": 9
+ },
+ "E16-13": {
+  "status": "Ready",
+  "hours": 6.0,
+  "swp": 3,
+  "day_done": null,
+  "owner": "BrSE-1",
+  "planned_day": 10
+ },
+ "E14-01": {
+  "status": "Done",
+  "hours": 10.0,
+  "swp": 5,
+  "day_done": 2,
+  "owner": "BE-1",
+  "planned_day": 2
+ },
+ "E14-02": {
+  "status": "Done",
+  "hours": 20.0,
+  "swp": 10,
+  "day_done": 5,
+  "owner": "BE-1",
+  "planned_day": 5
+ },
+ "E14-03": {
+  "status": "In progress",
+  "hours": 20.0,
+  "swp": 10,
+  "day_done": null,
+  "owner": "BE-1",
+  "planned_day": 8
+ },
+ "E14-04": {
+  "status": "In progress",
+  "hours": 20.0,
+  "swp": 10,
+  "day_done": null,
+  "owner": "BE-2",
+  "planned_day": 8
+ },
+ "E14-06": {
+  "status": "Ready",
+  "hours": 10.0,
+  "swp": 5,
+  "day_done": null,
+  "owner": "BE-2",
+  "planned_day": 10
+ },
+ "E14-07": {
+  "status": "In progress",
+  "hours": 11.5,
+  "swp": 5,
+  "day_done": null,
+  "owner": "BE-3",
+  "planned_day": 10
+ },
+ "E14-10": {
+  "status": "Blocked",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": null,
+  "owner": "BE-5",
+  "planned_day": 10
+ },
+ "E12-22": {
+  "status": "Done",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": 2,
+  "owner": "INFRA-1",
+  "planned_day": 2
+ },
+ "E12-13": {
+  "status": "Done",
+  "hours": 16.0,
+  "swp": 8,
+  "day_done": 5,
+  "owner": "INFRA-1",
+  "planned_day": 5
+ },
+ "E12-23": {
+  "status": "In review",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": null,
+  "owner": "INFRA-1",
+  "planned_day": 7
+ },
+ "E14-30": {
+  "status": "In progress",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": null,
+  "owner": "INFRA-1",
+  "planned_day": 9
+ },
+ "E12-24": {
+  "status": "Ready",
+  "hours": 12.0,
+  "swp": 6,
+  "day_done": null,
+  "owner": "INFRA-1",
+  "planned_day": 10
+ }
+}

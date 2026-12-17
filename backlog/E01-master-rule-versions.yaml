@@ -1,0 +1,1102 @@
+epic:
+  id: E01
+  title: F001 Master & phiên bản quy tắc (rule_versions, hợp đồng khách–SKU, duyệt maker-checker)
+  spec_refs:
+  - F001
+  - SCR004
+  - SCR010
+  - ADR-0003
+  - ADR-0004
+  - ADR-0006
+  - ADR-0009
+  release: R1.0
+  summary: Quản lý ba loại quy tắc có version (TEMP, DRIVER, DELIVERY_WINDOW) và version hợp đồng khách–SKU
+    theo vòng đời DRAFT, PENDING_APPROVAL, ACTIVE, RETIRED, dùng bảng duyệt chung approvals (người lập
+    khác người duyệt). Cung cấp resolveEffectiveRule cho các feature khác. Phần migration schema thuộc
+    epic E14; epic này chỉ làm logic, API và màn hình.
+issues:
+- key: E01-01
+  parent: null
+  title: '[F001] Lớp dùng chung: withRoles, Idempotency-Key, audit_log và envelope lỗi'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - F001-A0
+  - FR-004
+  - FR-601
+  - FR-602
+  - BL017
+  - PERM015
+  - ADR-0004
+  - FR-603
+  - BL019
+  - SC-007
+  - PREMISE-B4
+  - ADR-0003
+  - ADR-0009
+  - table:idempotency_keys
+  - table:audit_log
+  - GAP-005
+  - GAP-009
+  depends_on: []
+  body: |
+    **Mục tiêu:** Mọi route F001 đi qua `withRoles([...])` đúng thứ tự 401, 403, rồi mới validation; cấu hình `MAKER_ROLES` / `APPROVER_ROLES` dùng chung cho A3-A20.
+    **Phạm vi:** Có: middleware, bảng cấu hình maker theo kind (TEMP: qa, master_admin; DRIVER: dispatcher, master_admin; DELIVERY_WINDOW: sales_ops, master_admin; hợp đồng: sales_ops, master_admin), approver theo target_type. Không có: luồng OIDC và bảng user_roles (epic hạ tầng/bảo mật khác).
+    **Spec:** F001-A0, BL017 (it_admin không được lập/duyệt dữ liệu nghiệp vụ), FR-602.
+    **Ghi chú kỹ thuật:** đọc `user_roles` (nhiều role/user); mã lỗi `UNAUTHENTICATED` 401, `FORBIDDEN` 403. Cấu hình ở `src/modules/masters`.
+    **Phụ thuộc:** cần bảng `user_roles` và 11 role (GAP-001, epic E14); luồng OIDC (GAP-002).
+    ---
+    **Gộp thêm — [F001] Lớp dùng chung Idempotency-Key, audit_log cùng transaction và envelope lỗi:**
+    **Mục tiêu:** Mọi POST/PATCH ghi của F001 (và các feature dùng lại) có xử lý `Idempotency-Key`, ghi `audit_log` trong cùng transaction, trả envelope lỗi chuẩn `{ok,error:{code,message,details}}` và header `X-Correlation-Id`.
+    **Phạm vi:** Có: helper TS + hàm ghi audit gọi được từ DB function. Không có: tạo bảng `audit_log`, `idempotency_keys` (migration thuộc E14, GAP-005, GAP-009).
+    **Spec:** F001-A0 (idempotency, audit), BL019, SC-007.
+    **Ghi chú kỹ thuật:** cùng key + cùng request_hash trả response cũ; cùng key khác hash thì 409 `IDEMPOTENCY_KEY_REUSED`; thiếu header thì 400 `IDEMPOTENCY_KEY_REQUIRED`; TTL 24h; cờ theo route (bật cho route ghi, tắt cho POST dry-run như F002 A3 và GET); `message` tiếng Nhật, `details[]` khi 422. `audit_log` append-only (REVOKE UPDATE/DELETE).
+    **Phụ thuộc:** cần migration GAP-005, GAP-009 (E14).
+  acceptance:
+  - Không có phiên thì 401 UNAUTHENTICATED với message 「ログインが必要です」, trước mọi validation.
+  - Có phiên nhưng không có role hợp lệ thì 403 FORBIDDEN.
+  - it_admin gọi bất kỳ action ghi nào của F001 đều bị 403 (BL017).
+  - Maker TEMP là qa/master_admin; dispatcher gọi tạo draft TEMP thì 403; dispatcher tạo draft DRIVER
+    thì qua.
+  - Có test bảng đúng-sai cho từng cặp (role, kind, action ghi).
+  - Gửi lại cùng key và cùng body trả lại response lần đầu, không ghi thêm dòng nào.
+  - Cùng key, body khác thì 409 IDEMPOTENCY_KEY_REUSED; thiếu header thì 400 IDEMPOTENCY_KEY_REQUIRED.
+  - 'Mỗi thao tác ghi sinh đúng một dòng audit_log có correlation_id trùng header X-Correlation-Id (SC-007);
+    audit_log được ghi trong cùng transaction: lỗi giữa chừng thì không có dòng audit; Key quá 24 giờ
+    bị coi là hết hạn.'
+  constraint: none
+  why_separate: ''
+- key: E01-02
+  parent: null
+  title: '[F001] Khuôn tham số TEMP (ALG-002) bằng zod, ngưỡng 3 dải nhiệt'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - F001-ALG-002
+  - BL001
+  - BL008
+  - BL009
+  - BL010
+  - DISC-001
+  - ADR-0006
+  - FR-202
+  depends_on: []
+  body: |
+    **Mục tiêu:** Có `rule-params-schema` nhánh TEMP kiểm params trước khi lưu draft và khi gửi duyệt, trả lỗi theo đường dẫn JSON để FE gắn đúng ô.
+    **Phạm vi:** Có: đủ 3 dải AMBIENT/CHILLED/FROZEN; mỗi giá trị null hoặc số tối đa 1 chữ số thập phân; AMBIENT/CHILLED có min < max (`TEMP_MIN_NOT_LT_MAX`); FROZEN chỉ có max; cờ `*_inclusive` boolean mặc định true; `rounding` cố định `{scale:1, mode:HALF_AWAY_FROM_ZERO}`; `alarm_sla_minutes` nguyên 1-120; các khóa F008 dùng (logger_interval_minutes, slot_tolerance_minutes, alarm_sla_warn_remaining_minutes, severity). Không có: logic so nhiệt (xem E02 ALG-020).
+    **Spec:** ALG-002 nhánh TEMP, BL001, BL010; BL008 (ngưỡng là chính sách công ty 社内基準, dữ liệu mang nhãn này); BL009 chỉ là định nghĩa dữ liệu (cờ inclusive, làm tròn), phần tính nằm ở E02.
+    **Ghi chú kỹ thuật:** `src/modules/masters/rule-params-schema.ts`, `params_schema_version`; lỗi trả `details[].field` dạng `params.bands.CHILLED.min`.
+    **Phụ thuộc:** không.
+  acceptance:
+  - Params thiếu một dải hoặc sai kiểu thì 422 VALIDATION_FAILED, details[].field đúng đường dẫn.
+  - CHILLED min >= max trả TEMP_MIN_NOT_LT_MAX; FROZEN có min khác null bị từ chối.
+  - Giá trị có 2 chữ số thập phân (4.55) bị từ chối; alarm_sla_minutes ngoài 1..120 bị từ chối.
+  - Fixture seed TEMP-2026.04 (CHILLED 0.0-5.0 bao gồm cả hai biên) qua kiểm.
+  - Khóa F008 alarm_sla_warn_remaining_minutes phải nằm trong 1..alarm_sla_minutes-1.
+  constraint: temp-zones
+  why_separate: Ngưỡng 3 dải nhiệt là chính sách công ty (社内基準), không phải luật; khuôn riêng để version
+    hóa và không bị nhầm với luật giờ lái.
+- key: E01-03
+  parent: null
+  title: '[F001] DRIVER: kiểm đủ khóa và chặn giá trị lỏng hơn DRIVER_LEGAL_BASELINE (TS)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - constraint:driver-hours-2024
+  - priority:P0
+  spec_refs:
+  - F001-ALG-002
+  - BL011
+  - FR-SCH-02
+  - F001-A3
+  - F001-A4
+  - F001-A5
+  - DISC-001
+  - ADR-0006
+  - ADR-0008
+  - F007-ALG-001
+  depends_on: []
+  body: |
+    **Mục tiêu:** Hàm TS kiểm params DRIVER: thiếu khóa thì `DRIVER_PARAM_MISSING`; giá trị lỏng hơn chuẩn luật thì `DRIVER_LOOSER_THAN_LAW` (message 「法令基準より緩い値は設定できません」); `legal_basis` trống thì `LEGAL_BASIS_REQUIRED`.
+    **Phạm vi:** Có: so từng khóa với baseline (duty_max_min ≤ 900, over14_threshold_min ≥ 840, over14_max_per_week ≤ 2, over14_severity = VIOLATION, rest_min_min ≥ 540, continuous_drive_max_min ≤ 240, break_required_min ≥ 30, break_piece_min ≥ 10, avg_drive_2day_max_min ≤ 540, week_drive_max_min ≤ 2640, duty_month_max_min ≤ 17040, duty_year_max_min ≤ 198000, duty_warn_min ≤ 780, rest_target_min ≥ 660, overtime_year_ref_min ≤ 57600, statutory_daily_min = 480 [INFERRED 8h]). Khóa thuần lịch (biweek_anchor_date, week_start_dow, year_start_mmdd, near_limit_ratio, interruption_kinds) chỉ kiểm kiểu. Không có: kiểm 労使協定 (E01-04) và bản SQL (E01-05).
+    **Spec:** BL011, ALG-002; 拘束 > 15h, 休息 < 9h, lái liên tục > 4h là ví dụ bị chặn.
+    **Ghi chú kỹ thuật:** khóa *_min/*_per_week/*_dow là int > 0; baseline để dạng hằng số có thể đọc lại cho parity test; số liệu overtime_year_ref_min chờ kiểm chứng OPS-LAW-01/Q14.
+    **Phụ thuộc:** không.
+    ---
+    **Gộp thêm — [F001] Khuôn tham số DRIVER và chặn nới lỏng hơn luật (cha, 改善基準告示):**
+    **Mục tiêu:** Version DRIVER (kind chứa bộ luật 改善基準告示) chỉ lưu được khi mọi giá trị không lỏng hơn bảng chuẩn luật `DRIVER_LEGAL_BASELINE`. Issue cha, không tự chấm; làm qua ba issue con.
+    **Phạm vi:** khóa tham số lấy đúng bộ khóa của F007 ALG-001 (không định nghĩa lại). Ý nghĩa từng khóa thuộc F007, F001 chỉ lưu, kiểm định dạng và chặn nới lỏng.
+    **Spec:** BL011, ALG-002 nhánh DRIVER, cấu hình `DRIVER_LEGAL_BASELINE` (F001 mục 4.6).
+    **Ghi chú kỹ thuật:** code import khuôn từ module F007 (câu hỏi mở số 1 đã chốt).
+  acceptance:
+  - Mỗi khóa có baseline có ít nhất một test lỏng hơn (bị chặn) và một test đúng biên (qua), ví dụ duty_max_min
+    901 bị chặn, 900 qua.
+  - Thiếu một khóa bắt buộc trả DRIVER_PARAM_MISSING kèm details[].field đúng khóa.
+  - legal_basis rỗng hoặc toàn khoảng trắng trả LEGAL_BASIS_REQUIRED.
+  - Version đầu tiên seed (KAIZEN-2024.04) qua kiểm không lỗi.
+  - Test ghi rõ nguồn từng ngưỡng (FR-SCH-02) trong tên test.
+  constraint: driver-hours-2024
+  why_separate: Chặn nới lỏng so với luật là cổng bảo vệ pháp lý, không chung code với TEMP. Giờ lái xe
+    tải từ 2024 là luật; kiểm chặn nới lỏng phải tách khỏi khuôn TEMP/DELIVERY_WINDOW và có test từng
+    khóa.
+- key: E01-04
+  parent: null
+  title: '[F001] DRIVER: khóa cứng 労使協定 (agreement_extension) ở R1.0'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - constraint:driver-hours-2024
+  - priority:P0
+  spec_refs:
+  - F001-ALG-002
+  - BL011
+  - F007-D006
+  - Q14
+  - OPS-LAW-01
+  depends_on:
+  - E01-03
+  body: |
+    **Mục tiêu:** Bật `agreement_extension_enabled` trên version DRIVER bị chặn ở R1.0; logic phụ (ref, hiệu lực, trần 310h/3.400h) vẫn được cài để mở khi Q14 trả lời.
+    **Phạm vi:** Có: `DRIVER_AGREEMENT_EXTENSION_ALLOWED = false` là cấu hình phát hành (không phải rule version); khi bật thì `AGREEMENT_EXTENSION_NOT_ALLOWED` (message 「労使協定による上限延長は現リリースでは利用できません」); nhánh sau cờ: `LABOR_AGREEMENT_REF_REQUIRED` (thiếu ref_no/valid_from/valid_to), `LABOR_AGREEMENT_NOT_IN_FORCE` (valid_from > effective_from hoặc valid_to < effective_from), `duty_month_max_with_agreement_min` trong [duty_month_max_min, 18600], `duty_year_max_with_agreement_min` trong [duty_year_max_min, 204000] nếu không thì `DRIVER_LOOSER_THAN_LAW`. Khi cờ tắt, hai khóa `*_with_agreement_min` bị bỏ qua khi kiểm giờ.
+    **Spec:** ALG-002, BL011, F007 D006.
+    **Ghi chú kỹ thuật:** số 310h/3.400h/960h chờ xác minh nguồn (OPS-LAW-01, Q14); bật bằng deploy có duyệt, không bằng version.
+    **Phụ thuộc:** E01-03.
+  acceptance:
+  - Với cờ cấu hình false, mọi version DRIVER có agreement_extension_enabled=true bị 422 AGREEMENT_EXTENSION_NOT_ALLOWED.
+  - Với cờ cấu hình true (test), thiếu ref hoặc ngoài hiệu lực trả đúng mã LABOR_AGREEMENT_*.
+  - duty_month_max_with_agreement_min = 18601 hoặc nhỏ hơn duty_month_max_min trả DRIVER_LOOSER_THAN_LAW;
+    tương tự năm với 204001.
+  - Message tiếng Nhật khớp spec.
+  constraint: driver-hours-2024
+  why_separate: Nhánh thỏa thuận 労使協定 là phần luật còn chờ xác minh, cần khóa cứng và test riêng.
+- key: E01-05
+  parent: null
+  title: '[F001] DRIVER: kiểm lại baseline trong DB function và parity test TS-SQL'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F001
+  - constraint:driver-hours-2024
+  - priority:P0
+  spec_refs:
+  - F001-A5
+  - F001-A18
+  - BL011
+  - ADR-0003
+  - ADR-0006
+  depends_on:
+  - E01-03
+  - E01-04
+  body: |
+    **Mục tiêu:** `submit_rule_version` và `activate_rule_version` tự kiểm lại baseline và 労使協定 bằng SQL, để không lách được khi gọi thẳng DB function (spec: kiểm chạy lại ở A18, không chỉ ở API).
+    **Phạm vi:** Có: hàm SQL `check_driver_params(jsonb)` (hoặc tương đương) dùng chung cho cả submit và activate; fixture JSON dùng chung cho test TS và SQL (parity). Không có: bảng cấu hình (E14).
+    **Spec:** BL011, A5, A18; ADR-0003 (bất biến sống ở DB).
+    **Ghi chú kỹ thuật:** spec không nói baseline sống ở đâu trong SQL; giả định hằng số trong function (xem gaps file).
+    **Phụ thuộc:** E01-03, E01-04; gọi từ E01-10 và E01-12.
+  acceptance:
+  - Gọi thẳng activate_rule_version với params DRIVER lỏng hơn luật thì raise DRIVER_LOOSER_THAN_LAW,
+    version vẫn PENDING.
+  - Bộ fixture chung cho kết quả TS và SQL giống nhau cho mọi khóa baseline.
+  - Kiểm cũng áp cho LEGAL_BASIS_REQUIRED và AGREEMENT_EXTENSION_NOT_ALLOWED.
+  - Có test thất bại khi sửa một hằng số baseline chỉ ở một phía.
+  constraint: driver-hours-2024
+  why_separate: Cổng luật phải có bản DB để không thể bị vượt qua; cần parity test như gate publish F007.
+- key: E01-06
+  parent: null
+  title: '[F001] Khuôn tham số DELIVERY_WINDOW (商慣行), cấm khóa quy tắc mặc định'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - F001-ALG-002
+  - BL012
+  - DISC-001
+  - BR-DELWIN-01
+  - ADR-0006
+  depends_on: []
+  body: |
+    **Mục tiêu:** Nhánh DELIVERY_WINDOW của ALG-002 chỉ chấp nhận tỉ lệ ONE_THIRD/ONE_HALF, mốc tính, làm tròn, số ngày cảnh báo 賞味期限, và chặn mọi khóa mặc định.
+    **Phạm vi:** `ratios.ONE_THIRD=[n,d]`, `ratios.ONE_HALF=[n,d]` với 0<n<d; `base_date` chỉ PRODUCTION_DATE; `rounding` chỉ FLOOR_DAY; `best_before_warn_days` int 0..60; khóa tên `default_rule`/`fallback_rule` bị `DEFAULT_RULE_NOT_ALLOWED`. 1/3 và 1/2 là tập quán thương mại, không phải luật và không được là mặc định.
+    **Spec:** BL012, ALG-002, ADR-0006 (không mặc định 1/3).
+    **Ghi chú kỹ thuật:** cách F004 dùng tham số này không thuộc F001.
+    **Phụ thuộc:** không.
+  acceptance:
+  - ratios có n >= d hoặc n = 0 thì 422 với details[].field đúng.
+  - Params có khóa default_rule hoặc fallback_rule (ở bất kỳ cấp nào) thì 422 DEFAULT_RULE_NOT_ALLOWED.
+  - best_before_warn_days = 61 bị từ chối, 60 qua.
+  - Seed DW đầu tiên qua kiểm.
+  constraint: expiry-rules
+  why_separate: Quy tắc 1/3, 1/2 là 商慣行 có bẫy 'không mặc định 1/3'; khuôn cấm khóa mặc định cần test
+    riêng.
+- key: E01-07
+  parent: null
+  title: '[F001] resolveEffectiveRule (ALG-001) và API A9 version hiệu lực theo ngày'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - F001-A9
+  - ALG-001
+  - FR-401
+  - FR-402
+  - BL006
+  - BL007
+  - SC-004
+  - ADR-0006
+  - GAP-026
+  depends_on: []
+  body: |
+    **Mục tiêu:** Hàm nội bộ `resolveEffectiveRule(kind, onDateJst)` và endpoint `GET /api/rule-versions/effective` chọn đúng version cho một ngày nghiệp vụ; các feature F002, F004, F005, F007, F008 dùng hàm này và lưu `rule_version_id` vào giao dịch của mình.
+    **Phạm vi:** Có: chọn version ACTIVE có `effective_from` lớn nhất ≤ ngày; không có thì `RULE_VERSION_MISSING` (message 「適用できるルール版がありません。管理者に連絡してください」), không có mặc định; trả `{id, version_code, effective_from, params}`. Không có: logic dùng params ở feature khác. BL007: kết quả luôn trả id để giao dịch lưu, không áp ngược.
+    **Spec:** A9, ALG-001, BL006, BL007.
+    **Ghi chú kỹ thuật:** tiến hóa từ `rule-version-select.ts` và `rule-loader.ts`, thêm điều kiện status='ACTIVE'; index (kind, status, effective_from desc). Ngày nghiệp vụ do bên gọi cung cấp (F004 chọn theo ngày giao, GAP-026).
+    **Phụ thuộc:** cột status trên rule_versions (GAP-013, E14).
+  acceptance:
+  - 'Hai version TEMP (2026-04-01, 2027-07-01): ngày 2027-06-30 trả bản 1, ngày 2027-07-01 trả bản 2 (SC-004).'
+  - Không có version ACTIVE ≤ ngày thì 422 RULE_VERSION_MISSING, không có giá trị fallback.
+  - Version DRAFT, PENDING_APPROVAL, RETIRED không bao giờ được trả.
+  - Endpoint mọi role nội bộ gọi được; driver bị 403.
+  - Kết quả không phụ thuộc job housekeeping A10.
+  constraint: none
+  why_separate: ''
+- key: E01-08
+  parent: null
+  title: '[F001] API đọc version: danh sách A1, chi tiết A2 (allowed_actions), so sánh A8'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - F001-A1
+  - FR-201
+  - BL006
+  - US101
+  - SCR010
+  - F001-A2
+  - BL002
+  - BL003
+  - BL017
+  - BL018
+  - F001-A8
+  - FR-203
+  depends_on:
+  - E01-07
+  - E01-01
+  body: |
+    **Mục tiêu:** `GET /api/rule-versions?kind=&status=&include_discarded=` trả danh sách theo `effective_from desc` kèm `is_current`, `is_scheduled`, người lập/duyệt, `pending_approval_id`.
+    **Phạm vi:** `kind` bắt buộc; `status` nhiều giá trị phân cách dấu phẩy; mặc định ẩn bản nháp đã bỏ. `is_current` bằng kết quả ALG-001 với ngày JST hôm nay.
+    **Spec:** A1, FR-201, BL006.
+    **Ghi chú kỹ thuật:** dùng index (kind, status, effective_from desc).
+    **Phụ thuộc:** E01-07.
+    ---
+    **Gộp thêm — [F001] API A2 chi tiết version kèm allowed_actions theo người dùng:**
+    **Mục tiêu:** `GET /api/rule-versions/{id}` trả đủ cột `rule_versions`, `params`, `approval` gần nhất và `allowed_actions` tính theo user hiện tại để FE bật/tắt nút.
+    **Phạm vi:** phần tử `allowed_actions` ∈ EDIT, SUBMIT, DISCARD, CLONE, REQUEST_RETIRE, APPROVE, REJECT, CANCEL_REQUEST; chỉ có khi hợp lệ theo BL002/BL003/BL017/BL018. Server vẫn kiểm lại ở từng action ghi.
+    **Spec:** A2, BL002, BL003, BL017, BL018.
+    **Ghi chú kỹ thuật:** APPROVE/REJECT ẩn nếu user là người lập, người sửa cuối (nằm trong excluded_approver_ids) hoặc thiếu role approver.
+    **Phụ thuộc:** E01-01.
+    ---
+    **Gộp thêm — [F001] API A8 so sánh hai version và từ điển nhãn PARAM_LABELS_JA:**
+    **Mục tiêu:** `GET /api/rule-versions/compare?left=&right=` trả danh sách thay đổi giữa hai version cùng kind, nhãn tiếng Nhật lấy từ từ điển.
+    **Phạm vi:** Có: flatten params thành đường dẫn, `changes[{path,label_ja,left,right}]`, `unchanged_count`, so `effective_from`; khác kind thì 422 `KIND_MISMATCH`. Có từ điển `PARAM_LABELS_JA` cho TEMP, DRIVER, DELIVERY_WINDOW.
+    **Spec:** A8, FR-203, mục 4.6 (PARAM_LABELS_JA).
+    **Ghi chú kỹ thuật:** nhãn DRIVER theo bộ khóa F007; spec chỉ ví dụ vài nhãn, phần còn lại lập theo bộ khóa [INFERRED].
+    **Phụ thuộc:** không (dùng khuôn khóa của E01-02/04/08).
+  acceptance:
+  - Thiếu kind thì 422; kind ngoài ba giá trị thì 422.
+  - Đúng một dòng is_current=true cho mỗi kind khi có version ACTIVE hiệu lực; bản tương lai có is_scheduled=true.
+  - Bản discarded chỉ xuất hiện khi include_discarded=true.
+  - Role driver bị 403; các role nội bộ khác đọc được.
+  - 'Version ACTIVE: allowed_actions không chứa EDIT; chứa CLONE nếu user là maker của kind.'
+  - 'Version PENDING_APPROVAL của chính user: có CANCEL_REQUEST, không có APPROVE/REJECT.'
+  - 'Approver không phải người lập/sửa cuối: có APPROVE và REJECT.'
+  - 'id không tồn tại thì 404 RULE_VERSION_NOT_FOUND; Ví dụ TEMP-2026.04 và bản nháp đổi CHILLED max 5.0
+    thành 4.5: một change path bands.CHILLED.max với label_ja 「冷蔵 上限」 và unchanged_count đúng; Khác kind
+    trả 422 KIND_MISMATCH; Mỗi khóa params của ba kind có nhãn; thiếu nhãn làm test từ điển thất bại;
+    Đọc được bởi mọi role nội bộ.'
+  constraint: none
+  why_separate: ''
+- key: E01-09
+  parent: null
+  title: '[F001] API vòng đời bản nháp: tạo bằng sao chép A3, sửa A4, bỏ A6, yêu cầu hủy A7'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - F001-A3
+  - FR-202
+  - BL001
+  - BL002
+  - BL004
+  - BL010
+  - BL011
+  - BL012
+  - SM-001
+  - US101
+  - SCR010
+  - F001-A4
+  - BL018
+  - SC-003
+  - F001-A6
+  - F001-A7
+  - BL007
+  - SM-003
+  depends_on:
+  - E01-01
+  - E01-02
+  - E01-03
+  - E01-06
+  body: |
+    **Mục tiêu:** `POST /api/rule-versions` với `clone_from_id`, `effective_from`, `change_reason` tạo version DRAFT; đây là đường duy nhất để có version mới (BL004).
+    **Phạm vi:** Có: đọc version nguồn (mọi trạng thái trừ DRAFT đã bỏ), sao chép kind và params, `version_code` tạm `{PREFIX}-DRAFT-{seq}` (PREFIX: TEMP, KAIZEN, DW), `created_by = last_edited_by = actor`; kiểm params bằng ALG-002; chỉ kiểm định dạng ngày (kiểm ≥ ngày mai ở A5/A18). Ghi audit `RULE_VERSION_DRAFT_CREATED`. Không có: sửa params (E01-09).
+    **Spec:** A3, BL001, BL004, BL010-BL012, SM-001.
+    **Ghi chú kỹ thuật:** header `Idempotency-Key` bắt buộc; lỗi 403 sai role theo kind, 404, 422 (`REASON_REQUIRED`, `INVALID_DATE`).
+    **Phụ thuộc:** E01-01, E01-01, các khuôn params (E01-02, E01-03, E01-06).
+    ---
+    **Gộp thêm — [F001] API A4 sửa bản nháp với khóa lạc quan row_version:**
+    **Mục tiêu:** `PATCH /api/rule-versions/{id}` sửa params, effective_from, change_reason, legal_basis khi status = DRAFT.
+    **Phạm vi:** `If-Match: {row_version}` bắt buộc; lệch thì 409 `ROW_VERSION_CONFLICT`. Không phải DRAFT (kể cả PENDING_APPROVAL, BL018) thì 409 `VERSION_NOT_EDITABLE`. Lỗi params trả 422 với `details[].field` dạng đường dẫn JSON. Ghi `last_edited_by/at`, `row_version+1`, audit `RULE_VERSION_DRAFT_UPDATED` kèm diff. Người sửa cuối bị loại khỏi người duyệt.
+    **Spec:** A4, BL001, BL004, BL010-BL012, BL018.
+    **Ghi chú kỹ thuật:** trigger `rule_versions_immutable` (chặn UPDATE params của ACTIVE/RETIRED, SC-003) tạo ở migration E14; test ở E01-11.
+    **Phụ thuộc:** E01-09.
+    ---
+    **Gộp thêm — [F001] API A6 bỏ bản nháp và A7 yêu cầu hủy version tương lai:**
+    **Mục tiêu:** A6 đánh dấu bỏ bản DRAFT (không xóa cứng); A7 tạo approval `RETIRE` cho version ACTIVE chưa hiệu lực.
+    **Phạm vi:** A6: chỉ DRAFT, set `discarded_at/by`, audit `RULE_VERSION_DISCARDED`, 409 `VERSION_NOT_EDITABLE` nếu không phải DRAFT. A7: `reason` bắt buộc; chỉ ACTIVE có effective_from > hôm nay JST, đã hiệu lực thì 409 `ALREADY_EFFECTIVE` (MSG-010-09); version vẫn ACTIVE cho tới khi duyệt; audit `RULE_VERSION_RETIRE_REQUESTED`.
+    **Spec:** A6, A7, BL002, BL007.
+    **Ghi chú kỹ thuật:** nhánh RETIRE xử lý khi duyệt ở E01-12.
+    **Phụ thuộc:** E01-09, E01-10.
+  acceptance:
+  - Clone từ TEMP-2026.04 ACTIVE trả 201, status DRAFT, version_code dạng TEMP-DRAFT-nnnn.
+  - change_reason trống trả 422 REASON_REQUIRED; ngày sai định dạng trả 422 INVALID_DATE.
+  - Sai role theo kind thì 403 FORBIDDEN; id nguồn không có thì 404.
+  - Có đúng một dòng audit RULE_VERSION_DRAFT_CREATED.
+  - Gửi lại cùng Idempotency-Key không tạo thêm bản nháp.
+  - PATCH version ACTIVE hoặc RETIRED trả 409 VERSION_NOT_EDITABLE (MSG-010-06).
+  - PATCH version PENDING_APPROVAL trả 409, banner MSG-010-14 được dùng ở UI.
+  - 'If-Match cũ trả 409 ROW_VERSION_CONFLICT; không ghi gì; Sửa params DRIVER lỏng hơn luật trả 422 với
+    field trỏ đúng khóa; audit có before/after của phần đổi; Bỏ bản DRAFT: dòng còn trong DB với discarded_at,
+    danh sách mặc định không hiện; Bỏ bản không phải DRAFT trả 409 VERSION_NOT_EDITABLE; Yêu cầu hủy bản
+    ACTIVE đã hiệu lực trả 409 ALREADY_EFFECTIVE; Yêu cầu hủy hợp lệ tạo approval RETIRE PENDING; version
+    vẫn ACTIVE; Thiếu reason trả 422.'
+  constraint: none
+  why_separate: ''
+- key: E01-10
+  parent: null
+  title: '[F001] A5 gửi duyệt: DB function submit_rule_version và endpoint'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:db
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  - layer:mixed
+  spec_refs:
+  - F001-A5
+  - FR-204
+  - BL002
+  - BL005
+  - BL011
+  - BL018
+  - SM-001
+  - SM-003
+  - SC-001
+  - US101
+  - table:approvals
+  - GAP-006
+  depends_on:
+  - E01-01
+  - E01-09
+  - E01-05
+  body: |
+    **Mục tiêu:** `POST /api/rule-versions/{id}/submit` gọi DB function `submit_rule_version(p_id, p_actor, p_comment, p_idem)` trong một transaction: DRAFT thành PENDING_APPROVAL và tạo approval PENDING.
+    **Phạm vi:** Có: BL005 (effective_from ≥ ngày mai JST, không trùng ACTIVE cùng kind: `EFFECTIVE_FROM_TOO_EARLY`, `EFFECTIVE_FROM_DUPLICATE`); params qua ALG-002 lần cuối; giống hệt version ACTIVE hiện hành thì `NO_CHANGES`; DRIVER cần legal_basis và các kiểm luật; BL018 (`PENDING_APPROVAL_EXISTS`). Insert `approvals` (target_type=RULE_VERSION, action=ACTIVATE, payload snapshot, `excluded_approver_ids` = {created_by, last_edited_by}, `approver_roles`={approver}). Audit `RULE_VERSION_SUBMITTED`; trả version và `approval_id`.
+    **Spec:** A5, BL002, BL005, BL018, SM-001, SM-003.
+    **Ghi chú kỹ thuật:** `Idempotency-Key` bắt buộc; ngày JST bằng `now() at time zone 'Asia/Tokyo'`. Bảng approvals tạo ở migration (GAP-006, E14).
+    **Phụ thuộc:** E01-01, E01-09, kiểm DRIVER SQL E01-05, cần migration GAP-006 (E14).
+  acceptance:
+  - effective_from = hôm nay hoặc quá khứ trả 422 EFFECTIVE_FROM_TOO_EARLY (SC-001).
+  - Trùng ngày với bản ACTIVE cùng kind trả 422 EFFECTIVE_FROM_DUPLICATE.
+  - Params giống hệt bản ACTIVE hiện hành trả 422 NO_CHANGES.
+  - Gửi lần hai khi đã có PENDING trả 409 PENDING_APPROVAL_EXISTS.
+  - 'Thành công: status PENDING_APPROVAL, một dòng approvals PENDING với excluded_approver_ids đủ hai
+    người, một dòng audit.'
+  constraint: none
+  why_separate: ''
+- key: E01-11
+  parent: null
+  title: '[F001] Duyệt dùng chung: decide_approval A18, trả lại A19, rút A20, danh sách A17'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:db
+  - layer:api
+  - role:be
+  - feature:F001
+  - priority:P0
+  - layer:test
+  - role:qa
+  spec_refs:
+  - F001-A18
+  - FR-601
+  - FR-403
+  - BL003
+  - BL005
+  - SM-003
+  - SC-002
+  - US021
+  - US101
+  - US102
+  - ADR-0004
+  - table:approvals
+  - F001-A19
+  - F001-A20
+  - FR-204
+  - BL002
+  - BL018
+  - SM-001
+  - SCR004
+  - SCR010
+  - F001-A17
+  - FR-404
+  - SCR018
+  - SC-001
+  - SC-003
+  - SC-007
+  - BL004
+  - BL019
+  depends_on:
+  - E01-01
+  - E01-10
+  body: |
+    **Mục tiêu:** `POST /api/approvals/{id}/approve` gọi `decide_approval(p_id, p_actor, 'APPROVE', p_comment)`: khóa `approvals` FOR UPDATE, kiểm người duyệt, rồi gọi handler theo bảng target_type/action.
+    **Phạm vi:** Có: kiểm MFA (claim `amr` chứa `mfa`, thiếu thì 403 `MFA_REQUIRED`), role ∈ approver_roles (không thì `FORBIDDEN`), BL003 (người duyệt khác requested_by và không thuộc excluded_approver_ids, `SELF_APPROVAL_NOT_ALLOWED`), status PENDING (không thì 409 `APPROVAL_ALREADY_DECIDED`), dispatch tới `activate_rule_version`, `retire_rule_version`, `activate_agreement_version`, `approve_inbound_override` (E02), `apply_lot_correction` (E02), `apply_lot_status_change` (E03). Không có: bản thân các handler (issue riêng). Kiểm check constraint `decided_by <> requested_by` trên bảng.
+    **Spec:** A18, BL003, BL005, SM-003; ADR-0004 (kiểm ở DB, không tin client).
+    **Ghi chú kỹ thuật:** khóa `approvals` trước, handler khóa đối tượng sau (thứ tự khóa ADR-0003 mục 2.7); lỗi nghiệp vụ trong handler rollback toàn bộ; audit `APPROVAL_APPROVED`. Giả định IdP trả `amr` (PREMISE K3).
+    **Phụ thuộc:** E01-01, E01-10; cần approvals và check constraint (GAP-006, E14).
+    ---
+    **Gộp thêm — [F001] API A19 trả lại và A20 rút yêu cầu duyệt:**
+    **Mục tiêu:** `POST /api/approvals/{id}/reject` (comment bắt buộc) và `.../cancel` (chỉ người lập) đưa approval về REJECTED/CANCELLED và đối tượng về DRAFT.
+    **Phạm vi:** reject: người duyệt như A18, thiếu comment thì 422 `REASON_REQUIRED` (MSG-010-08); RULE_VERSION/AGREEMENT_VERSION về DRAFT giữ nguyên params; target của F002/F003 dispatch tới handler bên đó (E02-12, E03-07). cancel: chỉ `requested_by`, khác người 403 `FORBIDDEN`, chỉ khi PENDING, đối tượng về DRAFT. Audit cho cả hai.
+    **Spec:** A19, A20, BL002, BL018, SM-003.
+    **Ghi chú kỹ thuật:** dùng chung `decide_approval` với action REJECT; khóa FOR UPDATE để duyệt và rút không đua nhau.
+    **Phụ thuộc:** E01-11.
+    ---
+    **Gộp thêm — [F001] API A17 danh sách yêu cầu duyệt (assigned_to_me, can_decide):**
+    **Mục tiêu:** `GET /api/approvals?status=&target_type=&assigned_to_me=` trả danh sách yêu cầu duyệt dùng chung cho hàng đợi và badge trên SCR004/SCR010/SCR018.
+    **Phạm vi:** `assigned_to_me=true` lọc theo approver_roles giao role của user, user không thuộc excluded_approver_ids và khác requested_by; trả `can_decide`. Dùng index `(status, target_type, requested_at)`.
+    **Spec:** A17, FR-404.
+    **Ghi chú kỹ thuật:** `target_label_ja` dựng theo từng target_type (cả của F002/F003).
+    **Phụ thuộc:** E01-11.
+    ---
+    **Gộp thêm — [F001] Test tích hợp vòng đời version và duyệt (SC-001, 002, 003, 007, US101):**
+    **Mục tiêu:** Bộ test tích hợp (API và DB) chứng minh vòng đời version và maker-checker đúng theo kịch bản kỹ thuật.
+    **Phạm vi:** SC-001 (hiệu lực = hôm nay bị từ chối ở submit và approve), SC-002 (tự duyệt, gồm gọi thẳng DB function), SC-003 (PATCH ACTIVE và UPDATE SQL trực tiếp, trigger raise), SC-007 (một audit/thao tác cùng correlation_id), đường US101 (clone, submit, approve, gọi A9), đua nhau duyệt/rút, hai bản cùng ngày hiệu lực. Chỉ test những gì chưa có ở issue chức năng.
+    **Spec:** mục 5.1 technical-spec F001, mục 3.4 edge cases.
+    **Ghi chú kỹ thuật:** dùng DB thật (test DB function), không mock; thêm fixture thời gian JST.
+    **Phụ thuộc:** E01-10, E01-11, E01-12, E01-11; trigger ở E14.
+  acceptance:
+  - Người lập tự duyệt trả 403 SELF_APPROVAL_NOT_ALLOWED, kể cả gọi thẳng DB function (SC-002).
+  - Người sửa cuối bản nháp (có role approver) cũng bị từ chối.
+  - Phiên không MFA trả 403 MFA_REQUIRED.
+  - 'Duyệt lần hai trả 409 APPROVAL_ALREADY_DECIDED; duyệt song song với rút: người tới sau nhận 409.'
+  - Dispatch đúng handler cho 6 cặp target_type/action; handler lỗi thì approval vẫn PENDING.
+  - Reject không comment trả 422 REASON_REQUIRED.
+  - 'Reject version: approvals REJECTED, version DRAFT, params giữ nguyên, người lập sửa lại được.'
+  - 'Rút bởi người khác người lập trả 403 FORBIDDEN; Rút khi approval đã APPROVED trả 409 APPROVAL_ALREADY_DECIDED;
+    Mỗi thao tác một dòng audit; Người lập không thấy yêu cầu của mình khi assigned_to_me=true; can_decide=false
+    cho người thuộc excluded_approver_ids; Lọc theo target_type và status trả đúng; mọi role nội bộ đọc
+    được; Có đủ target_label_ja cho 6 loại target; SC-001, SC-002, SC-003, SC-007 chạy xanh trong CI và
+    thất bại khi bỏ guard tương ứng; Kịch bản US101 pass end-to-end: bản mới ACTIVE, effective_to bản
+    cũ đúng, A9 trả đúng version cho hôm nay và ngày mai; Test đua duyệt và rút cho kết quả xác định (một
+    bên APPROVAL_ALREADY_DECIDED); Chạy lại Idempotency-Key không sinh thêm dòng.'
+  constraint: none
+  why_separate: ''
+- key: E01-12
+  parent: null
+  title: '[F001] Handler activate/retire rule_versions và activate_agreement_version'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F001
+  - priority:P0
+  - constraint:expiry-rules
+  spec_refs:
+  - F001-A18
+  - BL002
+  - BL005
+  - BL007
+  - SM-001
+  - SC-001
+  - US101
+  - ADR-0006
+  - table:rule_versions
+  - BL015
+  - BL016
+  - SM-002
+  - SC-006
+  - US102
+  - table:customer_sku_agreement_versions
+  depends_on:
+  - E01-11
+  - E01-05
+  body: |
+    **Mục tiêu:** Khi duyệt: `activate_rule_version` đưa version PENDING_APPROVAL thành ACTIVE; `retire_rule_version` đưa version ACTIVE chưa hiệu lực thành RETIRED.
+    **Phạm vi:** activate: kiểm lại BL005 (`EFFECTIVE_FROM_TOO_EARLY`, `EFFECTIVE_FROM_DUPLICATE`), kiểm lại params (gồm DRIVER SQL), set `approved_by/at`, cấp `version_code` chính thức `{PREFIX}-{YYYY.MM}` (thêm `-2`, `-3` nếu trùng tháng), set `effective_to` của version ACTIVE liền trước = ngày trước effective_from mới. retire: version phải còn chưa hiệu lực, status RETIRED, `retired_reason=CANCELLED_BEFORE_EFFECTIVE`, khôi phục `effective_to` bản liền trước về null. Hai bản cùng ngày gửi song song: partial unique index `(kind, effective_from) WHERE status='ACTIVE'` bắt bản duyệt sau.
+    **Spec:** A18 (bảng handler), BL005, BL007, SM-001; mục 3.4 edge case.
+    **Ghi chú kỹ thuật:** check approved_by ≠ created_by, ≠ last_edited_by; partial unique index tạo ở E14.
+    **Phụ thuộc:** E01-11, E01-05; index và check ở migration E14 (GAP-013).
+    ---
+    **Gộp thêm — [F001] Handler activate_agreement_version (duyệt version hợp đồng):**
+    **Mục tiêu:** Khi duyệt version hợp đồng khách–SKU, `activate_agreement_version` kích hoạt version, set `effective_to` bản trước và ghi nhận người duyệt.
+    **Phạm vi:** Có: kiểm lại BL005 (ngày ≥ ngày mai, không trùng ACTIVE cùng `agreement_code`); set ACTIVE, `approved_by/at`; `effective_to` bản liền trước; version hợp đồng đã ACTIVE không sửa được (BL015). Không có: tính `recheck_ready` (tính lúc đọc ở A11; BL016 không chạy ở A18 mà thể hiện khi hiệu lực, theo spec) và không có thao tác hủy version hợp đồng chưa hiệu lực ở R1.0 (SM-002).
+    **Spec:** A18, BL005, BL015, BL016, SM-002.
+    **Ghi chú kỹ thuật:** `window_rule` NULL (未設定) vẫn hợp lệ và không bị thay bằng giá trị khác.
+    **Phụ thuộc:** E01-11; partial unique `(agreement_code, effective_from) WHERE ACTIVE` ở E14 (GAP-012).
+  acceptance:
+  - Duyệt khi effective_from đã tới hoặc qua trả 422 EFFECTIVE_FROM_TOO_EARLY, approver phải trả lại.
+  - 'Duyệt thành công: status ACTIVE, version_code dạng TEMP-2027.07, effective_to bản trước = ngày trước
+    đó (US101 bước 2).'
+  - 'Hai version cùng kind cùng ngày duyệt song song: một bản thành công, bản kia nhận EFFECTIVE_FROM_DUPLICATE.'
+  - 'Hủy version tương lai: RETIRED với lý do CANCELLED_BEFORE_EFFECTIVE và effective_to bản trước về
+    null.'
+  - Hủy version đã hiệu lực bị từ chối.
+  - Duyệt khi effective_from ≤ hôm nay trả 422 EFFECTIVE_FROM_TOO_EARLY.
+  - 'Duyệt thành công: ACTIVE, effective_to bản trước = ngày trước effective_from mới.'
+  - 'Version có window_rule NULL được kích hoạt giữ nguyên NULL; Cùng agreement_code cùng ngày hiệu lực:
+    bản duyệt sau nhận EFFECTIVE_FROM_DUPLICATE.'
+  constraint: expiry-rules
+  why_separate: Duyệt đổi quy tắc cửa sổ giao (1/3, 1/2, 未設定) là cơ sở cho 日付 và BUSINESS-REVIEW của F004;
+    cần test không tự điền mặc định.
+- key: E01-13
+  parent: null
+  title: '[F001] Job A10 dọn trạng thái hằng ngày 00:05 JST (RETIRED do bị thay thế)'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - layer:db
+  - role:be
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - F001-A10
+  - BL007
+  - SM-001
+  - SM-002
+  - ADR-0003
+  depends_on:
+  - E01-12
+  body: |
+    **Mục tiêu:** Job cron `RuleVersionHousekeepingJob#run` chạy 00:05 JST đưa version ACTIVE đã bị version ACTIVE kế tiếp thay thế sang RETIRED.
+    **Phạm vi:** Cho từng kind của `rule_versions` và theo `agreement_code` của `customer_sku_agreement_versions`: ACTIVE có bản kế tiếp đã hiệu lực (≤ hôm nay) thì RETIRED, `retired_reason=SUPERSEDED`, `effective_to` = ngày trước ngày hiệu lực bản kế tiếp. Audit `RULE_VERSION_RETIRED` actor SYSTEM từng version. Idempotent. Chỉ ảnh hưởng dữ liệu hiển thị (ALG-001 không phụ thuộc job).
+    **Spec:** A10, BL007.
+    **Ghi chú kỹ thuật:** một instance mỗi thời điểm, `pg_advisory_xact_lock(1004, hashtext('rule_housekeeping'))` (ADR-0003 mục 2.7). Cơ chế lập lịch (scheduler) theo hạ tầng.
+    **Phụ thuộc:** E01-12, E01-12; hạ tầng cron (epic hạ tầng).
+  acceptance:
+  - 'Chạy lại hai lần liên tiếp: lần hai không đổi dòng nào, không thêm audit.'
+  - Version bị thay thế sang RETIRED với SUPERSEDED và effective_to đúng; version chưa hiệu lực không
+    bị đụng.
+  - Áp cho cả rule_versions lẫn version hợp đồng.
+  - 'Hai instance chạy đồng thời: chỉ một instance làm việc (advisory lock).'
+  - Giao dịch cũ vẫn trỏ đúng rule_version_id (BL007).
+  constraint: none
+  why_separate: ''
+- key: E01-14
+  parent: null
+  title: '[F001] API hợp đồng: danh sách khách A11, lịch sử A12, tạo hợp đồng mới A15'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  - layer:db
+  spec_refs:
+  - F001-A11
+  - FR-301
+  - FR-302
+  - FR-403
+  - BL014
+  - BL016
+  - SC-006
+  - US021
+  - US102
+  - SCR004
+  - GAP-012
+  - F001-A12
+  - F001-A15
+  - FR-303
+  - BL013
+  - SM-002
+  - table:customer_sku_agreements
+  depends_on:
+  - E01-12
+  body: |
+    **Mục tiêu:** `GET /api/customers` trả khách, hợp đồng, version hiệu lực hôm nay (`current`), version tương lai (`scheduled`), version chờ duyệt (`pending`) và số mục 業務確認 đang mở.
+    **Phạm vi:** query `q`, `unset_only`, `pending_only`. `window_rule: null` giữ nguyên là 未設定. `open_business_review_count` đếm từ `business_review_items` (F004) với `status='OPEN'`, `reason_code IN ('AGREEMENT_RULE_MISSING','AGREEMENT_MISSING')`, cùng customer/sku. BL016: `recheck_ready` = count > 0 và version hiệu lực hôm nay có window_rule khác NULL, tính lúc đọc, không lưu (SCR023 của F004 dùng cùng công thức).
+    **Spec:** A11, BL014, BL016, SC-006.
+    **Ghi chú kỹ thuật:** tên khách thật chỉ có ở production, tài liệu dùng 「顧客C」 (câu hỏi mở số 2).
+    **Phụ thuộc:** E01-12; đọc bảng `business_review_items` của F004 (epic E04), cần migration GAP-022 (E14).
+    ---
+    **Gộp thêm — [F001] API A12 lịch sử version của một hợp đồng:**
+    **Mục tiêu:** `GET /api/agreements/{code}/versions` trả mọi version (mọi trạng thái, có `discarded_at`), người lập/duyệt và lý do.
+    **Phạm vi:** read-only; sắp mới nhất trước; mã không tồn tại trả 404.
+    **Spec:** A12, FR-301.
+    **Ghi chú kỹ thuật:** cột người duyệt lấy từ `approved_by`, người lập từ `created_by`.
+    **Phụ thuộc:** E01-12.
+    ---
+    **Gộp thêm — [F001] API A15 tạo hợp đồng mới cho cặp khách–SKU chưa có:**
+    **Mục tiêu:** `POST /api/agreements` tạo header hợp đồng (mã `AGR-xxx` tự cấp) kèm version 1 (DRAFT hoặc PENDING_APPROVAL).
+    **Phạm vi:** cặp đã có thì 409 `AGREEMENT_EXISTS`; khách/SKU không có hoặc không active thì 422 `CUSTOMER_NOT_FOUND` / `SKU_NOT_FOUND`; mã tăng tiếp từ AGR-015 bằng sequence 3 chữ số. Header không có hiệu lực nghiệp vụ cho tới khi có version ACTIVE; trong lúc đó F004 coi như `AGREEMENT_MISSING`.
+    **Spec:** A15, BL013.
+    **Ghi chú kỹ thuật:** header + version 1 cùng một transaction; sequence tạo ở migration (E14).
+    **Phụ thuộc:** E01-15; bảng header đã sửa (GAP-012).
+  acceptance:
+  - AGR-008 (ONE_HALF hiệu lực hôm nay, mục 業務確認 còn OPEN) trả recheck_ready=true (SC-006).
+  - Hợp đồng window_rule null trả current.window_rule = null, không có nhánh nào thay bằng ONE_THIRD.
+  - unset_only chỉ trả hợp đồng 未設定; pending_only chỉ trả có yêu cầu chờ duyệt.
+  - Công thức recheck_ready dùng chung được với F004 (một hàm duy nhất, có test).
+  - Driver bị 403.
+  - Trả đủ version_no, status, delivery_term, window_rule (null giữ nguyên), effective_from/to, người
+    lập, người duyệt, change_reason.
+  - Bản đã bỏ có discarded_at.
+  - Mã hợp đồng không có trả 404; Tạo cặp mới trả header với mã AGR-016 (hoặc số kế tiếp) và version 1;
+    Cặp trùng trả 409 AGREEMENT_EXISTS; khách không active trả 422 CUSTOMER_NOT_FOUND; Lỗi giữa chừng
+    không để lại header mồ côi; Hợp đồng chưa có version ACTIVE không được F004 coi là có hiệu lực (test
+    hợp đồng với dữ liệu F004).
+  constraint: expiry-rules
+  why_separate: Quy tắc 未設定 không bao giờ tự điền 1/3 (BL014); recheck_ready là cầu nối sang BUSINESS-REVIEW
+    cần test riêng.
+- key: E01-15
+  parent: null
+  title: '[F001] API version hợp đồng: lập A13, sửa/gửi duyệt/bỏ A14 và test 未設定'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:api
+  - layer:db
+  - role:be
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  - layer:test
+  - role:qa
+  spec_refs:
+  - F001-A13
+  - FR-303
+  - BL005
+  - BL013
+  - BL014
+  - BL015
+  - BL018
+  - SM-002
+  - SC-005
+  - US021
+  - US102
+  - SCR004
+  - F001-A14
+  - SM-003
+  - SC-004
+  - SC-006
+  - BL006
+  - BL007
+  - BL016
+  depends_on:
+  - E01-01
+  - E01-10
+  - E01-07
+  - E01-13
+  - E01-14
+  body: |
+    **Mục tiêu:** `POST /api/agreements/{code}/versions` tạo version hợp đồng DRAFT hoặc PENDING_APPROVAL (khi `submit:true`, tạo approval cùng transaction).
+    **Phạm vi:** BL013 (`delivery_term` ∈ ON_TRUCK, DOORSTEP bắt buộc, thiếu thì 422 `REQUIRED_FIELD`); BL014 (`window_rule` ∈ ONE_THIRD, ONE_HALF, LABEL_DATE_ONLY, null; khác thì 422 `WINDOW_RULE_INVALID`; server không có nhánh thay null bằng giá trị khác); BL015 (cặp giống version ACTIVE hiện hành thì 422 `NO_CHANGES`, `change_reason` bắt buộc); `version_no = max+1`; khi submit áp BL005/BL018 như A5; insert `approvals` (target_type=AGREEMENT_VERSION, ACTIVATE); audit. Maker: sales_ops, master_admin.
+    **Spec:** A13, BL005, BL013-BL015, BL018, SM-002, SC-005.
+    **Ghi chú kỹ thuật:** thay `patchAgreement` của prototype (ghi đè trực tiếp, GAP-012); `Idempotency-Key` bắt buộc.
+    **Phụ thuộc:** E01-01, E01-01, tái dùng logic gửi duyệt của E01-10.
+    ---
+    **Gộp thêm — [F001] API A14 sửa, gửi duyệt, bỏ version hợp đồng:**
+    **Mục tiêu:** `PATCH /api/agreement-versions/{id}`, `POST .../{id}/submit`, `POST .../{id}/discard` áp quy tắc A4/A5/A6 cho version hợp đồng.
+    **Phạm vi:** chỉ DRAFT mới sửa/bỏ (409 `VERSION_NOT_EDITABLE`); submit kiểm BL005, BL015 (`NO_CHANGES`), BL018; đổi status theo SM-002; insert approvals khi submit; audit; `row_version` cho PATCH.
+    **Spec:** A14, BL005, BL015, BL018.
+    **Ghi chú kỹ thuật:** dùng chung hàm kiểm với E01-15, không viết lại.
+    **Phụ thuộc:** E01-15.
+    ---
+    **Gộp thêm — [F001] Test hợp đồng và hiệu lực (SC-004, SC-005, SC-006, US102, A10):**
+    **Mục tiêu:** Chứng minh quy tắc cửa sổ giao 未設定 không bị điền mặc định và hiệu lực theo ngày đúng.
+    **Phạm vi:** SC-004 (hai version TEMP), SC-005 (null lưu/hiển thị, grep ONE_THIRD chỉ trong enum/label), SC-006 (recheck_ready), US102 (AGR-008 từ 未設定 sang ONE_HALF), job A10 idempotent và không áp ngược giao dịch (BL007).
+    **Spec:** mục 5.1 F001, US102 scenarios Error: cố gắng ngầm mặc định.
+    **Ghi chú kỹ thuật:** test bằng dữ liệu seed AGR-008/AGR-014; đọc `business_review_items` bằng fixture F004.
+    **Phụ thuộc:** E01-07, E01-13, E01-14, E01-15.
+  acceptance:
+  - window_rule=null lưu thành công và đọc lại là 未設定; grep ONE_THIRD chỉ xuất hiện trong enum/label (SC-005).
+  - window_rule='HALF' trả 422 WINDOW_RULE_INVALID; thiếu delivery_term trả 422 REQUIRED_FIELD.
+  - Cặp giống bản ACTIVE hiện hành trả 422 NO_CHANGES.
+  - submit:true khi đã có PENDING trả 409 PENDING_APPROVAL_EXISTS; submit:false lưu DRAFT.
+  - effective_from ≤ hôm nay khi submit:true trả 422 EFFECTIVE_FROM_TOO_EARLY.
+  - PATCH version PENDING_APPROVAL hoặc ACTIVE trả 409 VERSION_NOT_EDITABLE.
+  - Submit khi đã có PENDING cho cùng version trả 409 PENDING_APPROVAL_EXISTS.
+  - Discard DRAFT đặt discarded_at, không xóa cứng; role sai trả 403; window_rule vẫn chỉ nhận 4 giá trị
+    khi sửa; SC-004, SC-005, SC-006 xanh; test SC-005 thất bại nếu thêm đường code gán ONE_THIRD; AGR-008
+    và AGR-014 luôn trả window_rule null cho tới khi có version được duyệt; Job A10 chạy hai lần cho cùng
+    kết quả, giao dịch cũ không đổi rule_version_id.
+  constraint: expiry-rules
+  why_separate: Điều kiện giao và quy tắc cửa sổ giao 1/3, 1/2 là 商慣行; bẫy không mặc định 1/3 cần test
+    riêng. Cùng nhánh quy tắc cửa sổ giao 商慣行 như E01-25; test không điền mặc định lặp lại cho đường sửa.
+    Test bẫy không mặc định 1/3 là nghiệm thu bắt buộc của quy tắc 商慣行.
+- key: E01-16
+  parent: null
+  title: '[F001] SCR010 danh sách version, banner pháp lý, so sánh và khung duyệt'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - priority:P0
+  spec_refs:
+  - SCR010
+  - F001-A1
+  - BL006
+  - BL008
+  - US101
+  - SCR010-E01
+  - SCR010-E02
+  - SCR010-E03
+  - SCR010-E04
+  - SCR010-E05
+  - SCR010-E06
+  - SCR010-E07
+  - F001-A8
+  - F001-A18
+  - F001-A19
+  - F001-A20
+  - BL003
+  - SCR010-E21
+  - SCR010-E23
+  - SCR010-E24
+  - SCR010-E25
+  - SCR010-E26
+  - SCR010-E27
+  depends_on:
+  - E01-08
+  - E01-11
+  body: |
+    **Mục tiêu:** Màn `/masters/rule-versions` có tab ba loại (温度帯閾値 / 改善基準告示 / 納品期限（商慣行）), banner pháp lý theo loại, bảng version, lọc trạng thái, badge 本日適用中/発効待ち và chọn hai dòng để so sánh.
+    **Phạm vi:** E01-E07 và E28 (banner kết quả/lỗi); tab mặc định là tab đầu user có quyền lập, nếu không thì TEMP. Banner: TEMP 「社内基準（法令ではありません）」, DRIVER 「法令（違反時はルート公開不可）」, DELIVERY_WINDOW 「商慣行・契約条件（法令ではありません）」 (BL008). Trạng thái rỗng MSG-010-24. Không có: form sửa (E01-17..31) và so sánh (E01-16).
+    **Spec:** SCR010 mục 3 và 5; wireframe SCR010.
+    **Ghi chú kỹ thuật:** route `/masters/rule-versions?kind=&version=&compare=`; PC ≥1366x768.
+    **Phụ thuộc:** E01-08, E01-08.
+    ---
+    **Gộp thêm — [F001] SCR010 so sánh version và khung duyệt (duyệt, trả lại, rút):**
+    **Mục tiêu:** Chế độ so sánh (R5 thay R4) và khung chờ duyệt cho approver/maker.
+    **Phạm vi:** E21 (dòng đổi tô vàng, ▲▼, ô 「変更なし {n}項目」 thu gọn), E23 (承認番号, 申請者, 申請日時, link 「現行と比較」), E24 (comment bắt buộc khi 差戻し), E25/E26/E27 theo `allowed_actions`; approver là người lập/sửa cuối: nút ẩn và ghi chú 「ご自身の申請は承認できません」; MFA thiếu và 発効日 đã qua hiển thị đúng banner (MSG-010-05, MSG-010-07, MSG-010-08, MSG-010-17, MSG-010-26, MSG-010-27).
+    **Spec:** SCR010 mục 4 (Branches bước 4), BL003.
+    **Ghi chú kỹ thuật:** nút lấy từ `allowed_actions` của A2.
+    **Phụ thuộc:** E01-16, E01-08, E01-11, E01-11.
+  acceptance:
+  - Mỗi tab hiện đúng banner phân loại; TEMP và DELIVERY_WINDOW không dùng chữ 'luật'.
+  - Bảng sắp 発効日 giảm dần; dòng đang áp dụng có badge 本日適用中, bản tương lai 発効待ち.
+  - Lọc trạng thái mặc định ẩn bản nháp đã bỏ.
+  - Chọn quá hai dòng hoặc khác loại bị chặn với MSG-010-15; nút 比較する disabled tới khi đủ hai dòng.
+  - Trạng thái trống/lỗi hiển thị đúng; tab theo quyền xem (driver không vào được).
+  - 'Happy path US101: approver mở bản 承認待ち, so sánh với bản hiện hành thấy một dòng thay đổi, bấm 承認
+    thì toast MSG-010-17 với ngày áp dụng.'
+  - Người lập hoặc người sửa cuối không thấy E25/E26.
+  - '差戻し bỏ trống E24 hiện MSG-010-08 và không gửi; 発効日 đã qua lúc duyệt: banner MSG-010-05, approver
+    dùng 差戻し; Người lập thấy 申請取下げ; sau khi rút trạng thái về 下書き.'
+  constraint: none
+  why_separate: ''
+- key: E01-17
+  parent: null
+  title: '[F001] SCR010 panel chi tiết và form sửa TEMP (ngưỡng 3 dải, SLA, ví dụ biên)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - constraint:temp-zones
+  - priority:P0
+  spec_refs:
+  - SCR010
+  - F001-A2
+  - F001-A4
+  - F001-A5
+  - BL004
+  - BL005
+  - BL009
+  - BL010
+  - SCR010-E09
+  - SCR010-E10
+  - SCR010-E11
+  - SCR010-E15
+  - SCR010-E16
+  - SCR010-E17
+  - SCR010-E18
+  - SCR010-E22
+  depends_on:
+  - E01-16
+  - E01-09
+  - E01-10
+  - E02-01
+  body: |
+    **Mục tiêu:** Panel phải hiện thông tin version, bảng ngưỡng nhiệt và (khi DRAFT) form sửa có kiểm inline; lưu nháp và gửi duyệt.
+    **Phạm vi:** E09, E10 (bảng 帯域/下限/下限を含む/上限/上限を含む, FROZEN 下限 cố định 「なし」), E11 (SLA 1-120), E15 (発効日), E16 (変更理由), E17/E18, E22 (ví dụ biên: 5.0 là 適合, 5.05 là 5.1 逸脱, tính ở client bằng ALG-020 với params đang sửa). Số toàn góc và 「－」 chuẩn hóa khi blur; rời trang chưa lưu có hộp xác nhận; version ACTIVE/RETIRED khóa form (MSG-010-06); PENDING hiện MSG-010-14.
+    **Spec:** SCR010 mục 3, 4, 6; BL004, BL005, BL009, BL010.
+    **Ghi chú kỹ thuật:** dùng lại hàm ALG-020 chung client/server của E02-01, không viết lại.
+    **Phụ thuộc:** E01-16, E01-09, E01-10, E02-01.
+  acceptance:
+  - Nhập 下限 >= 上限 hiện lỗi đỏ MSG-010-03 và disable E17/E18.
+  - E15 ≤ hôm nay hiện MSG-010-05; trùng ngày ACTIVE hiện MSG-010-10 (từ server).
+  - 'E22 hiện đúng ví dụ biên theo params đang sửa (CHILLED max 4.5: 4.6 là 逸脱).'
+  - Nút 承認申請 disabled khi form lỗi hoặc không khác bản hiện hành (MSG-010-11).
+  - 'Mở version ACTIVE bằng URL: form khóa và banner MSG-010-06.'
+  constraint: temp-zones
+  why_separate: Ngưỡng 3 dải nhiệt là bẫy nghiệp vụ (chính sách công ty, cờ biên, làm tròn); cần màn và
+    ví dụ biên riêng.
+- key: E01-18
+  parent: null
+  title: '[F001] SCR010 form tham số DRIVER (改善基準告示) và ô căn cứ pháp lý'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - constraint:driver-hours-2024
+  - priority:P0
+  spec_refs:
+  - SCR010
+  - BL011
+  - SCR010-E12
+  - SCR010-E13
+  - MSG-010-04
+  - MSG-010-12
+  - FR-SCH-02
+  depends_on:
+  - E01-16
+  - E01-03
+  body: |
+    **Mục tiêu:** Tab 改善基準告示 cho nhập tham số giờ lái và 法的根拠, hiện cột 法定基準 bên cạnh và chặn giá trị lỏng hơn ngay trên form.
+    **Phạm vi:** E12 (bảng 項目/値/単位/法定基準, input số nguyên > 0), E13 (textarea 1-500, bắt buộc), lỗi MSG-010-04 và MSG-010-12; banner 「法令（違反時はルート公開不可）」. Hiển thị trạng thái khóa của agreement_extension (không bật được ở R1.0).
+    **Spec:** SCR010, BL011, ALG-002 DRIVER.
+    **Ghi chú kỹ thuật:** cột 法定基準 lấy từ cùng baseline với E01-03 để tránh lệch; mỗi khóa có nhãn từ PARAM_LABELS_JA.
+    **Phụ thuộc:** E01-16, E01-03.
+  acceptance:
+  - Nhập duty_max_min 901 thì ô đỏ MSG-010-04 kèm tên 項目; 900 qua.
+  - 法的根拠 trống thì MSG-010-12 và không gửi duyệt được.
+  - Cột 法定基準 hiển thị đúng giá trị baseline cho từng khóa.
+  - Công tắc 労使協定 hiển thị bị khóa với thông báo không dùng được ở bản hiện tại.
+  constraint: driver-hours-2024
+  why_separate: Form luật giờ lái có cột giới hạn pháp lý và chặn nới lỏng, khác hẳn form TEMP.
+- key: E01-19
+  parent: null
+  title: '[F001] SCR010 form DELIVERY_WINDOW, hộp sao chép, bỏ nháp và hủy version tương lai'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - SCR010
+  - F001-A3
+  - F001-A6
+  - F001-A7
+  - BL004
+  - BL012
+  - SCR010-E08
+  - SCR010-E14
+  - SCR010-E19
+  - SCR010-E20
+  depends_on:
+  - E01-16
+  - E01-09
+  - E01-06
+  body: |
+    **Mục tiêu:** Hoàn thiện các thao tác còn lại trên SCR010: sao chép thành bản nháp (E08, hộp nhập 発効日 và lý do), form tham số cửa sổ giao (E14), bỏ nháp (E19, xác nhận), hủy version chưa hiệu lực (E20, hộp lý do).
+    **Phạm vi:** E14: tử/mẫu ONE_THIRD và ONE_HALF, 基準日 hiển thị 製造日, 端数 hiển thị 切り捨て, 賞味期限警告日数 0-60, lỗi MSG-010-25; không có ô quy tắc mặc định. E08 chỉ hiện với role lập của loại (MSG-010-19). Không có nút 編集 cho version 有効/終了.
+    **Spec:** SCR010 mục 4 (Sao chép, Bỏ nháp, Yêu cầu hủy), BL004, BL012.
+    **Ghi chú kỹ thuật:** E20 chỉ hiện với ACTIVE có 発効日 > hôm nay.
+    **Phụ thuộc:** E01-16, E01-09, E01-09, E01-06.
+  acceptance:
+  - Bấm E08 và nhập 発効日, lý do thì tạo DRAFT và mở panel ở chế độ sửa.
+  - Tử >= mẫu hiện MSG-010-25; 警告日数 61 bị chặn.
+  - Không có control nào cho phép nhập quy tắc mặc định (default_rule).
+  - E20 chỉ hiện cho ACTIVE tương lai; đã hiệu lực hiện MSG-010-09 khi gọi.
+  - Bỏ nháp có hộp xác nhận, toast MSG-010-22, dòng biến khỏi danh sách.
+  constraint: expiry-rules
+  why_separate: Form tham số 1/3, 1/2 (商慣行) có bẫy không mặc định; kèm các thao tác vòng đời còn lại của
+    màn.
+- key: E01-20
+  parent: null
+  title: '[F001] SCR004 danh sách khách/hợp đồng, drawer duyệt và lịch sử version'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - SCR004
+  - F001-A11
+  - BL014
+  - BL016
+  - SCR004-E01
+  - SCR004-E02
+  - SCR004-E03
+  - SCR004-E04
+  - SCR004-E05
+  - SCR004-E06
+  - SCR004-E07
+  - SCR004-E08
+  - SCR004-E09
+  - F001-A12
+  - F001-A17
+  - F001-A18
+  - F001-A19
+  - F001-A20
+  - BL003
+  - SCR004-E23
+  - SCR004-E24
+  - SCR004-E25
+  - SCR004-E26
+  - SCR004-E27
+  - SCR004-E28
+  - SCR004-E29
+  depends_on:
+  - E01-14
+  - E01-11
+  body: |
+    **Mục tiêu:** Màn `/masters/customers` có cột trái danh sách khách, bảng hợp đồng của khách đang chọn, bộ lọc, badge 未設定 (cam đậm), 承認待ち v{n}, 業務確認 {n}件 / 再判定可.
+    **Phạm vi:** E01-E12; lọc client-side debounce 200ms theo mã/tên; banner 商慣行 (E05); link E09 sang SCR023 khi n>0; mở thẳng hợp đồng qua `?customer=&agreement=`; ẩn nút 新版作成/新規契約 nếu không có quyền lập; MSG-004-18/19 cho trạng thái rỗng.
+    **Spec:** SCR004 mục 3 và 4.
+    **Ghi chú kỹ thuật:** 未設定 hiển thị chữ cam đậm kèm icon, nhãn 「未設定（業務確認が必要）」, không gợi ý giá trị.
+    **Phụ thuộc:** E01-14.
+    ---
+    **Gộp thêm — [F001] SCR004 drawer duyệt (E23-E27) và lịch sử version (E28):**
+    **Mục tiêu:** Trong drawer, approver xem 申請内容 (diff, người lập, lý do, 発効日, 承認番号), duyệt hoặc 差戻し; người lập 申請取下げ; ai cũng xem 版履歴.
+    **Phạm vi:** E23-E29; ẩn E25/E26 cho người lập (API trả MSG-004-07 nếu gọi tay); approval đã xử lý bởi người khác thì banner MSG-004-09 và tải lại; MSG-004-10 khi người khác cập nhật; E28 bảng lịch sử (mới nhất trên).
+    **Spec:** SCR004 mục 3, 4 (Happy path 5), Branches.
+    **Ghi chú kỹ thuật:** badge 承認待ち lấy từ A17.
+    **Phụ thuộc:** E01-20, E01-14, E01-11, E01-11, E01-11.
+  acceptance:
+  - 'Chọn CUS-003: AGR-008 có badge 未設定 và 「業務確認 2件」; sau khi version ONE_HALF hiệu lực hiện 「再判定可」.'
+  - Lọc 未設定のみ và 承認待ちのみ thu hẹp danh sách khách và hợp đồng đúng.
+  - Khách không khớp hiện MSG-004-18; khách chưa có hợp đồng hiện MSG-004-19.
+  - Role chỉ xem không thấy nút lập; hợp đồng đang pending thì 新版作成 disabled với MSG-004-11.
+  - 'Approver bấm 承認: toast MSG-004-13 kèm ngày hiệu lực, badge 承認待ち biến mất.'
+  - Người lập không thấy nút duyệt hoặc trả lại.
+  - 差戻し không comment hiện MSG-004-08; rút yêu cầu đưa version về 下書き (MSG-004-21).
+  - Approval bị xử lý song song hiện MSG-004-09 và dữ liệu được tải lại; E28 hiển thị đủ cột 版/状態/納品条件/ルール/発効日〜終了日/申請者/承認者/理由.
+  constraint: expiry-rules
+  why_separate: Hiển thị 未設定 và liên kết sang BUSINESS-REVIEW là phần chịu bẫy quy tắc cửa sổ giao.
+- key: E01-21
+  parent: null
+  title: '[F001] SCR004 drawer lập version mới và hợp đồng mới (E13-E22)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F001
+  - constraint:expiry-rules
+  - priority:P0
+  spec_refs:
+  - SCR004
+  - F001-A13
+  - F001-A14
+  - F001-A15
+  - BL013
+  - BL014
+  - BL015
+  - SCR004-E13
+  - SCR004-E14
+  - SCR004-E15
+  - SCR004-E16
+  - SCR004-E17
+  - SCR004-E18
+  - SCR004-E19
+  - SCR004-E20
+  - SCR004-E21
+  - SCR004-E22
+  depends_on:
+  - E01-20
+  - E01-15
+  - E01-14
+  body: |
+    **Mục tiêu:** Drawer bên phải (560px) cho 新版作成 và 新規契約: chọn điều kiện giao, quy tắc cửa sổ giao, 発効日, lý do, xem khác biệt, lưu nháp hoặc gửi duyệt.
+    **Phạm vi:** E13 radio 車上渡し/軒先渡し; E14 select 4 giá trị (1/3ルール（商慣行）, 1/2ルール（商慣行）, 期限表示のみ（比率なし）, 未設定（業務確認が必要）), mặc định giá trị hiện hành, 新規 = 未設定, không gợi ý 1/3; E15, E16, E17 (dòng đổi tô vàng, không khác biệt thì E19 disabled, MSG-004-05), E18, E19, E20 (hỏi xác nhận khi có thay đổi chưa lưu), E21/E22 cho 新規契約 (SKU loại trừ cặp đã có hợp đồng, MSG-004-06).
+    **Spec:** SCR004 mục 3 và 4 (Happy path 1-4).
+    **Ghi chú kỹ thuật:** Idempotency-Key sinh khi mở drawer, giữ qua lần gửi lại.
+    **Phụ thuộc:** E01-20, E01-15, E01-15, E01-14.
+  acceptance:
+  - 'Mở 新版作成 cho AGR-008: E13 = 軒先渡し, E14 = 未設定; không có lựa chọn nào được chọn sẵn là 1/3.'
+  - E15 ≤ hôm nay hiện MSG-004-02 và disable E19; trùng ngày hiện MSG-004-04 (từ server).
+  - Chọn giống hiện hành thì E17 hiện MSG-004-05 và E19 disabled.
+  - Gửi duyệt thành công đóng drawer, toast MSG-004-12 (kèm 承認番号), dòng có badge 承認待ち v2.
+  - Server trả PENDING_APPROVAL_EXISTS thì banner MSG-004-11.
+  constraint: expiry-rules
+  why_separate: Form chọn quy tắc 1/3, 1/2, 未設定 là nơi bẫy mặc định 1/3 dễ lọt vào UI.
+unmapped:
+- spec: F001 SCR009 (SC-09) hàng đợi duyệt master dùng chung
+  reason: Không có spec màn hình SCR009 trong LAB-4 screens (chỉ có A17 và mô tả ngắn ở screen-list);
+    API A17 đã có issue E01-20. Ghi vào gaps (clarify-issue) trước khi tạo issue UI.
+- spec: F001 FT01-04 master vị trí (SC-06)
+  reason: R1.1 (functional-spec F001 mục Non-Scope).
+- spec: F001 master SKU, nhà cung cấp, thiết bị, xe/tài xế (SC-03, 05, 07, 08) và luồng MASTER_CHANGE
+  reason: Non-Scope của F001; chỉ mô tả ngắn trong screen-list. target_type MASTER_CHANGE có trong bảng
+    approvals nhưng không có action ở technical-spec F001.
+- spec: F001 FT01-07 nhịp HACCP thành kind riêng (D004)
+  reason: R1.1; R1.0 giữ cố định trong cấu hình F008.
+- spec: F001 hủy version hợp đồng đã duyệt nhưng chưa tới hiệu lực
+  reason: R1.0 không có thao tác này (SM-002); muốn đổi thì lập version mới ngày muộn hơn [INFERRED].
+- spec: F001 BL009 phần tính so nhiệt (làm tròn, cờ biên)
+  reason: Được hiện thực ở E02-01 (ALG-020, evaluate-temperature); F001 chỉ lưu cờ và làm tròn trong params
+    (E01-03) và hiển thị ví dụ biên (E01-29).

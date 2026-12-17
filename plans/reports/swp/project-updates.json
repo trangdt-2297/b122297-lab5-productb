@@ -1,0 +1,2312 @@
+{
+ "E16-01": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-02": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.5,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-03": {
+  "SWP": 2,
+  "Giờ ước lượng": 5.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-04": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-05": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-06": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-07": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-08": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-09": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-10": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E16-11": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "In progress"
+ },
+ "E16-12": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Ready"
+ },
+ "E16-13": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Ready"
+ },
+ "E16-14": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-01": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E14-02": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E14-03": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 1",
+  "Status": "In progress"
+ },
+ "E14-04": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 1",
+  "Status": "In progress"
+ },
+ "E14-05": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-06": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 1",
+  "Status": "Ready"
+ },
+ "E14-07": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 1",
+  "Status": "In progress"
+ },
+ "E14-08": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-10": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 1",
+  "Status": "Blocked"
+ },
+ "E14-11": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-13": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-14": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-15": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-16": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-17": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-18": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-19": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-20": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-21": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-22": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-23": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-24": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E14-25": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E14-26": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E14-27": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E14-28": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E14-29": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-22": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E12-13": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 1",
+  "Status": "Done"
+ },
+ "E12-23": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 1",
+  "Status": "In review"
+ },
+ "E14-30": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 1",
+  "Status": "In progress"
+ },
+ "E01-01": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-02": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-03": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-04": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-05": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-06": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-07": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-08": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-10": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-11": {
+  "SWP": 16,
+  "Giờ ước lượng": 32.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-12": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-13": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-14": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-15": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-16": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-01": {
+  "SWP": 2,
+  "Giờ ước lượng": 4.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E01-17": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-18": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-19": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-20": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E01-21": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E12-01": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-09": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-10": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-03": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E11-06": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-02": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-24": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 1",
+  "Status": "Ready"
+ },
+ "E12-04": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-05": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 3",
+  "Status": "Backlog"
+ },
+ "E12-06": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E12-18": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-20": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E12-08": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E12-11": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-12": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-14": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-25": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E12-15": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-16": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E12-17": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E12-19": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E12-21": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-02": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-03": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-04": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-05": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-07": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-09": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-06": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-11": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E02-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-13": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-14": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-08": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-10": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-15": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-16": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-17": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E02-18": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-01": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-02": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-03": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-04": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-05": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-06": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-08": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-07": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-10": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E03-11": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E03-12": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-01": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-02": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-03": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-05": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-04": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-06": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-07": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-09": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-12": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-08": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-10": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-11": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-13": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-16": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-14": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-15": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-17": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-18": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-19": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-20": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-21": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-22": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-23": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-24": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E04-25": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-26": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E04-27": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-01": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-02": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-03": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-04": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-05": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-06": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-07": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-08": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-09": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-11": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-10": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E05-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-13": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-14": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E05-15": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E05-16": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E05-17": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E05-18": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E06-01": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E06-03": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E06-02": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-2",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E06-04": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E06-05": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E06-06": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-07": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-08": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-09": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-10": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-11": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E06-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E06-13": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E06-14": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-20": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E06-15": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-16": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E06-17": {
+  "SWP": 6,
+  "Giờ ước lượng": 14.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-18": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-19": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E06-21": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-22": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E06-23": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E06-24": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E06-25": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E06-26": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E07-01": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-02": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-03": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Iteration": "Sprint 6",
+  "Status": "Backlog"
+ },
+ "E07-04": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-05": {
+  "SWP": 6,
+  "Giờ ước lượng": 14.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-06": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-07": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-08": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-10": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-11": {
+  "SWP": 6,
+  "Giờ ước lượng": 14.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-13": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-14": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-15": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-16": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-17": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-18": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-19": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-20": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-21": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-22": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-24": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E07-25": {
+  "SWP": 3,
+  "Giờ ước lượng": 7.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E07-23": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E07-26": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-33": {
+  "SWP": 6,
+  "Giờ ước lượng": 14.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-28": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-27": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E07-30": {
+  "SWP": 4,
+  "Giờ ước lượng": 9.5,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-31": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E07-29": {
+  "SWP": 16,
+  "Giờ ước lượng": 37.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E07-32": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E07-34": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-35": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E07-36": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E07-37": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E07-38": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E07-39": {
+  "SWP": 12,
+  "Giờ ước lượng": 28.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E07-40": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E07-41": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E07-42": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E07-43": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E07-44": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E08-01": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-02": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-03": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E08-04": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E08-05": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E08-08": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-19": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E08-06": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E08-09": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E08-10": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E08-07": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E08-11": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-12": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-13": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E08-14": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-15": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E08-16": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E08-17": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E08-18": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E08-20": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E08-21": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E08-22": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E08-23": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E08-24": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E08-25": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E08-26": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E08-27": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E08-28": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E08-29": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E09-01": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E09-02": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E09-03": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E09-04": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E09-05": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E09-06": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E09-07": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E09-08": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E09-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E09-10": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E09-11": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E09-12": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E09-13": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E09-14": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E09-15": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E09-16": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E09-17": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E09-18": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E09-19": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E10-01": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E11-08": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E11-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E10-02": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E10-03": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E10-04": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-2",
+  "Status": "Backlog"
+ },
+ "E10-05": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E11-10": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E11-11": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E10-07": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E11-02": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E11-03": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E11-05": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E11-04": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E11-07": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E11-12": {
+  "SWP": 10,
+  "Giờ ước lượng": 23.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E11-13": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E11-14": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E11-15": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E13-02": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E13-01": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-3",
+  "Status": "Backlog"
+ },
+ "E13-03": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E13-04": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E13-05": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E13-06": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E13-07": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E13-08": {
+  "SWP": 1,
+  "Giờ ước lượng": 2.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Iteration": "Sprint 2",
+  "Status": "Ready"
+ },
+ "E13-09": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E13-10": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "BE-5",
+  "Status": "Backlog"
+ },
+ "E13-11": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E13-13": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Người phụ trách (giả định)": "FE-1",
+  "Status": "Backlog"
+ },
+ "E13-14": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E13-15": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-09": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BE-4",
+  "Status": "Backlog"
+ },
+ "E13-16": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E15-01": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-02": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-03": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E15-04": {
+  "SWP": 8,
+  "Giờ ước lượng": 18.5,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E15-05": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-06": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E15-07": {
+  "SWP": 5,
+  "Giờ ước lượng": 11.5,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-08": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "QA-2",
+  "Status": "Backlog"
+ },
+ "E15-10": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 4",
+  "Status": "Backlog"
+ },
+ "E15-11": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E15-12": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Iteration": "Sprint 5",
+  "Status": "Backlog"
+ },
+ "E15-13": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-14": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Status": "Backlog"
+ },
+ "E15-16": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Status": "Backlog"
+ },
+ "E15-17": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Người phụ trách (giả định)": "INFRA-1",
+  "Status": "Backlog"
+ },
+ "E15-18": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Status": "Backlog"
+ },
+ "E15-19": {
+  "SWP": 5,
+  "Giờ ước lượng": 10.0,
+  "Người phụ trách (giả định)": "QA-1",
+  "Status": "Backlog"
+ },
+ "E15-20": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BE-1",
+  "Status": "Backlog"
+ },
+ "E15-21": {
+  "SWP": 4,
+  "Giờ ước lượng": 8.0,
+  "Người phụ trách (giả định)": "BE-2",
+  "Status": "Backlog"
+ },
+ "E15-23": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Người phụ trách (giả định)": "BrSE-1",
+  "Status": "Backlog"
+ },
+ "E16": {
+  "SWP": 33,
+  "Giờ ước lượng": 68.5,
+  "Status": "In progress"
+ },
+ "E14": {
+  "SWP": 234,
+  "Giờ ước lượng": 472.5,
+  "Status": "In progress"
+ },
+ "E12": {
+  "SWP": 153,
+  "Giờ ước lượng": 307.0,
+  "Status": "In progress"
+ },
+ "E01": {
+  "SWP": 121,
+  "Giờ ước lượng": 247.0,
+  "Status": "Backlog"
+ },
+ "E02": {
+  "SWP": 86,
+  "Giờ ước lượng": 172.0,
+  "Status": "Backlog"
+ },
+ "E11": {
+  "SWP": 81,
+  "Giờ ước lượng": 165.0,
+  "Status": "Backlog"
+ },
+ "E12-07": {
+  "SWP": 12,
+  "Giờ ước lượng": 24.0,
+  "Status": "Backlog"
+ },
+ "E03": {
+  "SWP": 64,
+  "Giờ ước lượng": 128.0,
+  "Status": "Backlog"
+ },
+ "E04": {
+  "SWP": 126,
+  "Giờ ước lượng": 252.0,
+  "Status": "Backlog"
+ },
+ "E05": {
+  "SWP": 88,
+  "Giờ ước lượng": 176.0,
+  "Status": "Backlog"
+ },
+ "E06": {
+  "SWP": 130,
+  "Giờ ước lượng": 291.0,
+  "Status": "Backlog"
+ },
+ "E07": {
+  "SWP": 277,
+  "Giờ ước lượng": 622.5,
+  "Status": "Backlog"
+ },
+ "E08": {
+  "SWP": 181,
+  "Giờ ước lượng": 362.0,
+  "Status": "Backlog"
+ },
+ "E09": {
+  "SWP": 120,
+  "Giờ ước lượng": 240.0,
+  "Status": "Backlog"
+ },
+ "E10": {
+  "SWP": 31,
+  "Giờ ước lượng": 62.0,
+  "Status": "Backlog"
+ },
+ "E10-06": {
+  "SWP": 8,
+  "Giờ ước lượng": 16.0,
+  "Status": "Backlog"
+ },
+ "E11-01": {
+  "SWP": 10,
+  "Giờ ước lượng": 20.0,
+  "Status": "Backlog"
+ },
+ "E13": {
+  "SWP": 84,
+  "Giờ ước lượng": 168.0,
+  "Status": "Backlog"
+ },
+ "E13-12": {
+  "SWP": 3,
+  "Giờ ước lượng": 6.0,
+  "Status": "Backlog"
+ },
+ "E15": {
+  "SWP": 133,
+  "Giờ ước lượng": 270.0,
+  "Status": "Backlog"
+ },
+ "E15-15": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Status": "Backlog"
+ },
+ "E15-22": {
+  "SWP": 6,
+  "Giờ ước lượng": 12.0,
+  "Status": "Backlog"
+ }
+}

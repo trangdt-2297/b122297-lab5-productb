@@ -1,0 +1,1089 @@
+epic:
+  id: E06
+  title: F006 Giao hàng & POD (PWA tài xế, offline có mã hóa, chứng cứ có hash và version)
+  spec_refs:
+  - F006
+  - SCR032
+  - ADR-0005
+  - ADR-0003
+  - ADR-0009
+  release: R1.0
+  summary: 'Tài xế ghi POD theo điều kiện giao (車上渡し/軒先渡し) trên PWA SCR032, gửi online hoặc xếp hàng đợi
+    IndexedDB mã hóa (tối đa 8 giờ) rồi đồng bộ theo lô idempotent; ảnh/chữ ký hash SHA-256 và lưu S3
+    có kiểm checksum; sửa POD = version mới; xung đột đồng bộ vào hàng chờ điều phối. Phía giờ lái xe
+    thuộc epic E07, ở đây chỉ ghi phụ thuộc. Phụ thuộc: E04 (fn_record_accepted_delivery), E05 (dòng DISPATCHED),
+    E07 (route LIVE, trạng thái tuyến, 終業), E08 (raise_deviation), E01 (pod_evidence_rules, TEMP rule),
+    E12, E14 (pods, pod_sync_*, file_objects: GAP-018/029/030/031/047).'
+issues:
+- key: E06-01
+  parent: null
+  title: '[F006] Cấu hình kho đối tượng chứng cứ POD (mã hóa, versioning, presign, CORS)'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A02
+  - INT-001
+  - BL113
+  - BL124
+  - ADR-0002
+  - ADR-0005
+  - PRESIGNED_PUT_TTL_MIN
+  - PRESIGNED_GET_TTL_MIN
+  depends_on: []
+  body: |
+    **Mục tiêu:** Có bucket lưu ảnh/chữ ký POD mã hóa at-rest, bật versioning, chấp nhận PUT có header checksum SHA-256 và từ chối khi lệch.
+    **Phạm vi:** Chỉ hạ tầng cho POD: chính sách IAM cho presign PUT (15 phút) và GET (5 phút), CORS cho PWA, khóa object pod/{yyyy}/{mm}/{sha256}.{ext} không chứa thông tin cá nhân. Không đặt cấu hình chi tiết ở repo công khai (dùng biến môi trường).
+    **Spec:** INT-001, A2, BL113, BL124.
+    **Ghi chú kỹ thuật:** SSE-KMS; x-amz-checksum-sha256 bắt buộc; vòng đời lưu giữ theo chính sách (GAP-010 thuộc E14).
+    **Phụ thuộc:** nền tảng hạ tầng (epic infra/E12).
+  acceptance:
+  - PUT với checksum khớp thành công; sửa 1 byte trên đường upload bị S3 từ chối
+  - URL ký hết hạn sau 15 phút (PUT) / 5 phút (GET)
+  - Object được mã hóa at-rest và có versioning
+  - Không có chính sách công khai; truy cập chỉ qua URL ký
+  constraint: offline-pod
+  why_separate: Nền tảng cho chứng cứ POD gửi từ hàng đợi offline và đối chiếu hash (NFR-AVL-02, DR-POD-01).
+- key: E06-02
+  parent: null
+  title: '[F006] API lịch trình + bộ chứng cứ của tài xế (itinerary, ETag)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A01
+  - BL110
+  - BL111
+  - FR-F006-001
+  - FR-F006-201
+  - FR-F006-202
+  - SCR032
+  - table:route_versions
+  - table:pod_evidence_rules
+  depends_on:
+  - E06-03
+  body: |
+    **Mục tiêu:** GET /api/pod/itinerary?date= trả tuyến và các điểm dừng của CHÍNH tài xế trên version LIVE, kèm bộ chứng cứ, rule TEMP, danh sách quan hệ, mã ngoại lệ, offline_policy và server_time; 304 khi ETag khớp.
+    **Phạm vi:** Chỉ tuyến service_date = date có status ∉ {DRAFT, CHECKED, CANCELLED}; đọc snapshot LIVE (route_versions.version_no = routes.current_version), không đọc bản đang sửa. Thiếu hợp đồng → delivery_term null + pod_blocked_reason NO_DELIVERY_TERM.
+    **Spec:** A1, BL110, BL111.
+    **Ghi chú kỹ thuật:** driver_code lấy từ phiên; response được service worker cache để dùng offline (E06-14).
+    **Phụ thuộc:** E06-03, E07 (route versions LIVE), E01 (pod_evidence_rules, TEMP).
+  acceptance:
+  - Chỉ trả điểm dừng thuộc version LIVE của tài xế phiên; tài xế khác trả 403 NOT_OWN_RESOURCE (SC-011)
+  - 'required_items đúng theo điều kiện giao: ON_TRUCK có PHOTO_CARGO_ON_TRUCK, không có PHOTO_PLACEMENT
+    (US010 kịch bản 1)'
+  - Thiếu hợp đồng trả delivery_term null và pod_blocked_reason NO_DELIVERY_TERM
+  - If-None-Match khớp trả 304
+  - Điểm dừng đã có POD trả kèm trạng thái pod
+  constraint: offline-pod
+  why_separate: Dữ liệu này được cache để ghi POD khi mất mạng; sai là POD offline thiếu chứng cứ.
+- key: E06-03
+  parent: null
+  title: '[F006] validatePodEvidence dùng chung FE/BE: chứng cứ theo điều kiện giao, kết quả'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F006-A03
+  - F006-A06
+  - F006-A09
+  - BL111
+  - BL112
+  - BL125
+  - DISC-001
+  - BR-POD-01
+  - Q15
+  - table:pod_evidence_rules
+  depends_on: []
+  body: |
+    **Mục tiêu:** Một module thuần dùng ở thiết bị, server và form sửa: tính danh sách mục thiếu theo rule hiệu lực tại captured_at (ghi đè theo khách trước, mặc định theo điều kiện giao sau), cộng mục band_scoped theo dải nhiệt SKU.
+    **Phạm vi:** DISC-001: DELIVERED (đủ required_items), REFUSED (tên + quan hệ, mã, ghi chú, ≥1 ảnh), UNDELIVERED (mã, ghi chú, ≥1 ảnh; không cần người nhận/chữ ký). Chứng cứ 車上渡し (ảnh hàng trên xe, nhiệt hàng) khác 軒先渡し (ảnh đặt hàng, xác nhận dỡ).
+    **Spec:** BL111, BL125; thuật toán Bin 2; tên mục: RECIPIENT_NAME, RECIPIENT_RELATION, SIGNATURE, CARGO_TEMP, PHOTO_CARGO_ON_TRUCK, PHOTO_PLACEMENT, UNLOAD_CONFIRMED, LOCATION.
+    **Ghi chú kỹ thuật:** quản lý version rule (maker-checker) là việc của E01; ở đây chỉ đọc. Fail closed khi thiếu rule.
+    **Phụ thuộc:** E01.
+  acceptance:
+  - DOORSTEP không cần PHOTO_CARGO_ON_TRUCK nhưng cần PLACEMENT + UNLOAD_CONFIRMED; nhiệt chỉ bắt buộc
+    với CHILLED/FROZEN (SC-002, D003)
+  - 'Thiếu SIGNATURE trả missing: [''SIGNATURE''] (US010 kịch bản 2)'
+  - Rule override theo khách được ưu tiên hơn mặc định
+  - Bộ test bảng dùng chung cho cả FE và BE chạy cùng một bộ ca
+  - Thiếu rule hiệu lực thì fail closed, không cho hoàn tất
+  constraint: none
+- key: E06-04
+  parent: null
+  title: '[F006] Upload chứng cứ: URL presigned PUT và EvidenceStorage kiểm checksum'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A02
+  - BL113
+  - FR-F006-002
+  - FR-F006-204
+  - FR-F006-205
+  - INT-001
+  - table:file_objects
+  - F006-A03
+  - F006-A05
+  - BL124
+  - GAP-018
+  depends_on:
+  - E06-01
+  body: |
+    **Mục tiêu:** POST /api/pod/files/upload-urls cấp 1–6 URL PUT kèm required_headers (x-amz-checksum-sha256) và upload_token; chưa ghi file_objects.
+    **Phạm vi:** Validation: purpose POD_PHOTO/POD_SIGNATURE, photo_kind CARGO_ON_TRUCK/PLACEMENT/OTHER, content_type image/jpeg|png (415), size 1..5 MB (413), sha256 64 hex thường; dùng cho tài xế và 営業事務 (khi sửa).
+    **Spec:** A2.
+    **Ghi chú kỹ thuật:** gọi ngay trước A3 (online) hoặc lúc flush (offline).
+    **Phụ thuộc:** E06-01.
+    **Gộp thêm (E06-04):** Trước khi gọi complete_pod, service HEAD các object S3 và đối chiếu checksum = sha256 thiết bị; lệch/thiếu thì từ chối với mã rõ ràng; ghi file_objects (entity_type pod). Kỹ thuật: server tin checksum S3, không tải ảnh về; không ghi PII vào tên object.
+  acceptance:
+  - content_type sai trả 415 UNSUPPORTED_MEDIA_TYPE; > 5 MB trả 413 FILE_TOO_LARGE; files > 6 trả 400
+  - Mỗi file nhận upload_url + required_headers + upload_token hết hạn 15 phút
+  - Không ghi file_objects ở bước này
+  - Log không chứa URL ký hoặc token (BL124)
+  - 'Sửa 1 byte ảnh trên đường upload: mục bị từ chối EVIDENCE_HASH_MISMATCH (SC-008)'
+  - Object chưa upload xong trả EVIDENCE_FILE_MISSING
+  - HEAD thất bại trả 503 và không ghi pods
+  - file_objects có purpose, photo_kind, sha256, captured_at, device_code, uploaded_by
+  constraint: offline-pod
+  why_separate: Đường upload dùng cho cả hàng đợi offline và đối chiếu hash (DR-POD-01). Kiểm hash là
+    điểm đối chiếu chứng cứ của hàng đợi offline.
+- key: E06-05
+  parent: null
+  title: '[F006] complete_pod: khung idempotency, khóa, DISPATCHED/LIVE, trạng thái tuyến'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A03
+  - BL110
+  - BL118
+  - BL122
+  - ADR-0003
+  - SM-002
+  - table:pods
+  - table:idempotency_keys
+  - BL126
+  - DR-ROUTE-01
+  - FR-F006-408
+  - table:routes
+  - BL111
+  - BL112
+  - BL113
+  - BL115
+  - BL116
+  - BL123
+  - BL125
+  - US010
+  - ADR-0005
+  depends_on:
+  - E05-11
+  body: |
+    **Mục tiêu:** Khung RPC: idempotency (pods.idempotency_key UK), khóa theo thứ tự, kiểm dòng DISPATCHED, thuộc snapshot LIVE của tài xế, chưa có POD version 1, device hợp lệ, captured_at hợp lệ; ghi pods version 1.
+    **Phạm vi:** Cùng key → 200 DUPLICATE; dòng đã có POD với key khác → CONFLICT LINE_ALREADY_DELIVERED; dòng không trên LIVE → 422 LINE_NOT_ON_LIVE_ROUTE; không phải của tài xế → 403 NOT_OWN_RESOURCE; device không ACTIVE/không gán user → 403 DEVICE_NOT_ALLOWED; captured_at > server + 5 phút → 422 CAPTURED_AT_INVALID. Trạng thái dòng ≠ DISPATCHED: mã lỗi chưa định nghĩa (xem gaps).
+    **Spec:** BL110, BL118, BL122 (lưu captured_at thiết bị và received_at server).
+    **Ghi chú kỹ thuật:** bản ghi pods append-only (trigger forbid_mutation); route_version_no ≤ current_version, khác thì vẫn nhận nếu điểm dừng còn trong LIVE.
+    **Phụ thuộc:** E14 (pods version/idempotency, GAP-029/030), E05-11 (dòng DISPATCHED).
+    **Gộp thêm (E06-05):** POD đầu tiên đặt routes.started_at và chuyển tuyến IN_PROGRESS nếu chưa; khi mọi điểm dừng của version LIVE đều có POD thì tuyến COMPLETED. Kỹ thuật: điểm dừng bị bỏ khỏi LIVE sau khi đã giao: tính theo version LIVE hiện hành.
+    **Nhóm (E06-05):** Nhóm E06-05…E06-05 tạo RPC complete_pod một giao dịch dùng cho A3 (online), A4 (đồng bộ) và A8 (điều phối ACCEPT).
+  acceptance:
+  - Gửi lại cùng idempotency_key trả 200 DUPLICATE với cùng body, DB chỉ 1 POD
+  - 'Hai tài xế cùng gửi POD một dòng: người sau nhận CONFLICT LINE_ALREADY_DELIVERED'
+  - Dòng không thuộc LIVE hoặc không thuộc tài xế bị từ chối đúng mã
+  - Giờ thiết bị ở tương lai > 5 phút trả CAPTURED_AT_INVALID; device sai trả DEVICE_NOT_ALLOWED
+  - Test thứ tự khóa không deadlock với run_allocation cùng cặp khách–SKU
+  - POD đầu tiên đưa tuyến sang IN_PROGRESS và set started_at
+  - POD cuối của version LIVE đưa tuyến sang COMPLETED
+  - POD đến trễ qua đồng bộ vẫn cập nhật đúng và idempotent (gửi lại không đổi trạng thái)
+  constraint: offline-pod
+  why_separate: Idempotency và khóa là cốt lõi để gửi lại từ hàng đợi offline không sinh POD trùng.
+- key: E06-06
+  parent: null
+  title: '[F006] complete_pod: kiểm payload, chứng cứ và API POST /api/pod'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  spec_refs:
+  - F006-A03
+  - BL111
+  - BL112
+  - BL123
+  - BL124
+  - DR-PRIV-01
+  - S3-05
+  - FR-F006-203
+  - FR-F006-206
+  - FR-F006-207
+  - FR-F006-208
+  - FR-F006-404
+  - FR-F006-405
+  - FR-F006-408
+  - US010
+  depends_on:
+  - E06-05
+  - E06-03
+  - E06-04
+  body: |
+    **Mục tiêu:** Server kiểm lại mọi thứ dù FE đã kiểm: bộ chứng cứ (E06-03), tên người nhận 1..40 ký tự không chứa ≥ 8 chữ số liền (chặn SĐT), quan hệ thuộc danh sách, location lat/lng hợp lệ khi rule đòi LOCATION, schema strict loại trường lạ.
+    **Phạm vi:** Payload không có trường SĐT/địa chỉ; vị trí chỉ một điểm lúc hoàn tất (không theo dõi liên tục). Lỗi: POD_EVIDENCE_MISSING (details.missing), RECIPIENT_NAME_INVALID, 422 cho location sai.
+    **Spec:** BL111, BL112, BL123.
+    **Ghi chú kỹ thuật:** kiểm file object tồn tại + checksum qua E06-04 trước khi vào RPC.
+    **Phụ thuộc:** E06-05, E06-03.
+    **Gộp thêm (E06-06):** Endpoint tài xế hoàn tất POD online: 201 {pod_id, version_no, result: ACCEPTED, order_line_status, deviation_no, flags}; trùng key 200 DUPLICATE. Kỹ thuật: log/audit không chứa ảnh, chữ ký, token, URL ký.
+  acceptance:
+  - Thiếu mục bắt buộc trả 422 POD_EVIDENCE_MISSING với details.missing đúng (SC-001)
+  - Tên có chuỗi ≥ 8 chữ số bị từ chối RECIPIENT_NAME_INVALID
+  - Trường lạ (vd. phone, address) bị loại/từ chối bởi schema strict
+  - Location ngoài miền lat/lng trả 422
+  - 201 ACCEPTED trả đúng order_line_status; trùng key trả 200 DUPLICATE
+  - Mọi mã lỗi 400/403/404/409/422 trả message JA khớp bảng
+  - audit_log POD_COMPLETE không chứa nội dung file/URL/token (kiểm bằng grep test)
+  - Vai trò khác driver nhận 403
+  constraint: none
+- key: E06-07
+  parent: null
+  title: '[F006] complete_pod: nhiệt hàng + 逸脱 và nhánh kết quả giao'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:temp-zones
+  - constraint:expiry-rules
+  spec_refs:
+  - F006-A03
+  - BL115
+  - BL125
+  - G1
+  - G2
+  - SC-003
+  - GAP-031
+  - table:deviations
+  - BL116
+  - DISC-001
+  - SM-F004-01
+  - SC-004
+  - GAP-047
+  - F004-A17
+  depends_on:
+  - E06-05
+  - E06-06
+  - E04-22
+  body: |
+    **Mục tiêu:** round(cargo_temp_c, 1) so [min, max] bao gồm biên của rule TEMP hiệu lực tại captured_at; ngoài dải thì bắt buộc exception_code=TEMP_OUT_OF_BAND và gọi raise_deviation({source:'POD', kind:'TEMP_EXCURSION', lot_ids}), lưu pods.deviation_id.
+    **Phạm vi:** POD vẫn hoàn tất được khi ngoài dải (không chặn). Dùng chung checkCargoTemp với F001 BL009/F005; không cài lại. Thiếu mã → 422 EXCEPTION_CODE_REQUIRED.
+    **Spec:** BL115, BL125 (nhánh TEMP_OUT_OF_BAND); prototype cố ý không so dải (GAP-031).
+    **Ghi chú kỹ thuật:** version TEMP tại captured_at, lưu vào POD/deviation.
+    **Phụ thuộc:** E06-05, E06-06, E08.
+    **Gộp thêm (E06-07):** DELIVERED gọi F004 fn_record_accepted_delivery (mỗi phân bổ LOADED một dòng delivery_history, delivered_at = captured_at, source POD) và dòng → DELIVERED; REFUSED/UNDELIVERED đổi dòng sang DELIVERY_REFUSED/UNDELIVERED và KHÔNG ghi lịch sử. Kỹ thuật: lỗi ở A17 rollback cả POD.
+  acceptance:
+  - 5,04 ℃ CHILLED hợp lệ; 5,05 ℃ cần TEMP_OUT_OF_BAND và tạo đúng 1 deviation (SC-003)
+  - Biên đúng 5.0 và −18.0 hợp lệ (bao gồm biên)
+  - Ngoài dải thiếu exception_code trả 422 EXCEPTION_CODE_REQUIRED
+  - pods.deviation_id trỏ tới deviation có version TEMP
+  - DELIVERED tạo delivery_history đúng số phân bổ LOADED và dòng đơn DELIVERED
+  - REFUSED không thêm delivery_history; 日付逆転 ở lần phân bổ sau không thấy dòng này (SC-004)
+  - REFUSED/UNDELIVERED thiếu mã/ghi chú/ảnh bị từ chối đúng mã lỗi
+  - Lỗi A17 giả lập rollback toàn bộ POD (không có pods mồ côi)
+  constraint: temp-zones
+  why_separate: Ngưỡng nhiệt là chính sách công ty (không phải luật), áp theo version và biên bao gồm;
+    cần test biên riêng. Chỉ POD 受領 mới tạo mốc 日付逆転禁止; sai ở đây làm sai luật hạn dùng của lần giao sau.
+- key: E06-08
+  parent: null
+  title: '[F006] Đồng bộ lô: pod_sync_batches, phân loại kết quả, late-sync, clock skew'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A04
+  - BL118
+  - BL113
+  - ADR-0005
+  - table:pod_sync_batches
+  - GAP-009
+  - BL119
+  - BL122
+  - table:pods
+  - BL120
+  - FR-F006-402
+  - FR-F006-403
+  - FR-F006-407
+  - US011
+  - SM-001
+  depends_on:
+  - E06-05
+  - E06-06
+  - E06-07
+  - E06-04
+  body: |
+    **Mục tiêu:** Insert pod_sync_batches trước; mỗi mục gọi complete_pod trong transaction riêng (mục lỗi không ảnh hưởng mục khác); trả kết quả từng mục.
+    **Phạm vi:** Phân loại ACCEPTED (xóa mục), DUPLICATE (cùng key), CONFLICT (E06-09), REJECTED (thiếu chứng cứ, EVIDENCE_HASH_MISMATCH, EVIDENCE_FILE_MISSING, schema sai; client sửa và gửi lại cùng idempotency_key). Gửi lại cùng batch_key trả response đã lưu (cột response jsonb); đếm accepted/duplicate/conflict/rejected, CHECK item_count = tổng.
+    **Spec:** A4, ADR-0005 §2.5.
+    **Ghi chú kỹ thuật:** cập nhật cột đếm insert-once; 200 kể cả khi có mục lỗi; result PARTIAL/…
+    **Phụ thuộc:** E06-05, E06-04, E14 (pod_sync_batches).
+    **Gộp thêm (E06-08):** received_at − captured_at > 8 giờ: POD vẫn ghi (nếu hợp lệ) với late_sync=true, lô queue_age_exceeded=true, mục hiện ở A7 loại LATE_SYNC; |device_time − now| > 5 phút: ghi pods.clock_skew_sec và cờ CLOCK_SKEW. Kỹ thuật: ngưỡng cấu hình OFFLINE_QUEUE_MAX_H, CLOCK_SKEW_FLAG_S.
+    **Nhóm (E06-08):** Nhóm E06-08…E06-08: nhận lô 1..20 mục, xử lý từng mục trong giao dịch riêng, trả ACCEPTED/DUPLICATE/CONFLICT/REJECTED.
+  acceptance:
+  - 'Máy bay → 3 POD → có mạng: 3 ACCEPTED; gửi lại cùng lô: 3 DUPLICATE; DB đúng 3 POD (SC-005)'
+  - Một mục sai checksum chỉ mục đó REJECTED, các mục khác vẫn ghi (SC-008)
+  - Gửi lại cùng batch_key trả đúng response đã lưu
+  - Lô > 20 mục hoặc rỗng bị từ chối 400
+  - Tổng các cột đếm bằng item_count
+  - 'Giả lập đồng hồ +8h: POD cũ lên server có late_sync=true và hiện ở A7 (SC-007 phía server)'
+  - Lệch đồng hồ > 5 phút gắn clock_skew_sec và cờ CLOCK_SKEW trong flags
+  - POD late vẫn tạo delivery_history với delivered_at = captured_at
+  constraint: offline-pod
+  why_separate: Chống ghi trùng và mất dữ liệu khi gửi lại từ hàng đợi offline (NFR-AVL-02, B4). Giới
+    hạn 8 giờ của hàng đợi offline và độ lệch giờ ảnh hưởng thời điểm chấp nhận dùng cho 日付逆転.
+- key: E06-09
+  parent: null
+  title: '[F006] Phát hiện xung đột đồng bộ và lưu pod_sync_conflicts'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A04
+  - BL120
+  - ADR-0005
+  - table:pod_sync_conflicts
+  depends_on:
+  - E06-08
+  body: |
+    **Mục tiêu:** CONFLICT khi: dòng đã có POD với key khác (LINE_ALREADY_DELIVERED), đã chuyển tuyến/tài xế (LINE_REASSIGNED), version LIVE mới bỏ điểm dừng (STOP_REMOVED_FROM_LIVE), dòng bị hủy (LINE_CANCELLED).
+    **Phạm vi:** Không tạo pods; insert pod_sync_conflicts (payload đã bỏ blob, tham chiếu file_objects đã kiểm hash, idempotency_key UK, status OPEN → RESOLVED chỉ đổi một lần bằng trigger). message JA theo bảng CONFLICT.
+    **Spec:** BL120, A4.
+    **Ghi chú kỹ thuật:** cần quy ước nhất quán với đường online A3 (xem gaps: cùng tình huống online trả 403/409/422).
+    **Phụ thuộc:** E06-08.
+  acceptance:
+  - Dòng đã chuyển tài xế → CONFLICT LINE_REASSIGNED, không tạo pods, có pod_sync_conflicts (SC-009)
+  - Điểm dừng bị bỏ khỏi LIVE → CONFLICT STOP_REMOVED_FROM_LIVE
+  - Dòng đã hủy → CONFLICT LINE_CANCELLED
+  - Conflict RESOLVED không đổi lại được (trigger)
+  - Payload lưu không chứa blob hay thông tin cá nhân ngoài phạm vi
+  constraint: offline-pod
+  why_separate: Xung đột sau offline là rủi ro dữ liệu chính của ADR-0005, cần nhánh xử lý và test riêng.
+- key: E06-10
+  parent: null
+  title: '[F006] API xem POD (các version) và danh sách xung đột/đồng bộ trễ'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A05
+  - BL124
+  - FR-F006-603
+  - PERM062
+  - table:pods
+  - table:file_objects
+  - F006-A07
+  - FR-F006-102
+  - US161
+  - table:pod_sync_conflicts
+  depends_on:
+  - E06-04
+  - E06-09
+  - E06-08
+  body: |
+    **Mục tiêu:** GET /api/pod/{podId} trả mọi version (outcome, người nhận, nhiệt + cargo_temp_ok, mã ngoại lệ, captured_at, completed_at, late_sync, correction_reason, files kèm sha256 và view_url).
+    **Phạm vi:** Link xem tạo mỗi lần gọi (5 phút), không lưu, không ghi log URL. Vai trò: driver (của mình), dispatcher, sales_ops, qa, auditor.
+    **Spec:** A5.
+    **Ghi chú kỹ thuật:** RLS giới hạn driver theo driver_code.
+    **Phụ thuộc:** E06-04, E06-13.
+    **Gộp thêm (E06-10):** GET /api/pod/sync-conflicts?status=&type= trả CONFLICT và LATE_SYNC cho điều phối (dispatcher) và đọc cho sales_ops/auditor. Kỹ thuật: chỉ đọc.
+  acceptance:
+  - Dòng có 2 version trả cả 2 theo thứ tự, version mới nhất là hiệu lực
+  - view_url hết hạn sau 5 phút và không xuất hiện trong log
+  - Tài xế xem POD của người khác nhận 403 (SC-011)
+  - Lọc type=CONFLICT/LATE_SYNC và status=OPEN trả đúng tập
+  - Mỗi item có reason_code, đơn, khách, driver_code, captured_at, received_at, outcome, existing_pod
+  - Tài xế gọi nhận 403
+  constraint: offline-pod
+  why_separate: Danh sách xung đột/đồng bộ trễ là đầu ra của hàng đợi offline cho điều phối.
+- key: E06-11
+  parent: null
+  title: '[F006] Sửa POD = version mới (add_pod_version) có lý do và kiểm bộ chứng cứ'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F006-A06
+  - BL114
+  - FR-F006-406
+  - FR-F006-605
+  - US162
+  - SM-002
+  - PERM063
+  - GAP-030
+  - table:pods
+  depends_on:
+  - E06-05
+  - E06-06
+  - E06-07
+  - E06-04
+  body: |
+    **Mục tiêu:** Tài xế (trước 終業 ca) hoặc 営業事務 (sau ca) thêm version Vn+1 có supersedes_id, correction_reason, corrected_by; version cũ nguyên vẹn.
+    **Phạm vi:** Lỗi POD_VERSION_CONFLICT (409, base_version_no cũ), REASON_REQUIRED (5..200), POD_FIELD_NOT_CORRECTABLE (không đổi outcome/order_line_id/captured_at; đổi kết quả giao phải qua reversal F004), CORRECTION_WINDOW_CLOSED (tài xế sau 終業). Version mới vẫn phải đủ bộ chứng cứ; không đụng delivery_history.
+    **Spec:** A6; KPI sửa POD = số dòng có max(version_no) > 1 / tổng dòng giao.
+    **Ghi chú kỹ thuật:** file thay thế có supersedes_id; file không đổi chép tham chiếu vào evidence_file_ids; audit POD_CORRECT. Định nghĩa 終業 chưa có nguồn dữ liệu (xem gaps).
+    **Phụ thuộc:** E06-05, E06-04, E07 (ca/終業).
+  acceptance:
+  - Sửa tạo version 2, version 1 nguyên vẹn, UPDATE trực tiếp bị trigger chặn (SC-010)
+  - base_version_no lệch trả 409 POD_VERSION_CONFLICT
+  - Đổi outcome hoặc captured_at trả 422 POD_FIELD_NOT_CORRECTABLE
+  - Tài xế sau 終業 nhận 403 CORRECTION_WINDOW_CLOSED; sales_ops sau ca sửa được kèm lý do
+  - delivery_history không đổi sau khi sửa
+  constraint: none
+- key: E06-12
+  parent: null
+  title: '[F006] resolve_pod_conflict: ACCEPT, ACCEPT_AS_CORRECTION, DISCARD, ACK_LATE'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A08
+  - BL120
+  - US161
+  - SM-002
+  - table:pod_sync_conflicts
+  - table:pods
+  - BL119
+  - table:approvals
+  depends_on:
+  - E06-09
+  - E06-11
+  - E06-10
+  body: |
+    **Mục tiêu:** Điều phối chọn ACCEPT (dòng chưa có POD: LINE_REASSIGNED, STOP_REMOVED_FROM_LIVE) gọi complete_pod với payload đã lưu, resolved_conflict_id, completed_by = tài xế gốc; hoặc ACCEPT_AS_CORRECTION (LINE_ALREADY_DELIVERED) gọi add_pod_version.
+    **Phạm vi:** reason 5..200 bắt buộc; conflict → RESOLVED (resolution, resolved_by/at, resolution_reason); audit POD_CONFLICT_RESOLVE; thiết bị tài xế thấy 競合 → 解決済 ở lần đồng bộ sau (A1 trả pod).
+    **Spec:** A8 (hai quyết định đầu).
+    **Ghi chú kỹ thuật:** Idempotency-Key; chỉ dispatcher.
+    **Phụ thuộc:** E06-09, E06-11.
+    **Gộp thêm (E06-12):** DISCARD đóng xung đột và giữ payload để kiểm toán; ACK_LATE ghi xác nhận đã xem POD đồng bộ trễ (late_sync_ack_by/at). Kỹ thuật: không xóa payload; audit.
+  acceptance:
+  - ACCEPT trên LINE_REASSIGNED tạo pods có resolved_conflict_id, conflict RESOLVED (US161 kịch bản 1)
+  - ACCEPT_AS_CORRECTION tạo version mới với lý do
+  - ACCEPT khi dòng đã có POD bị từ chối; reason thiếu trả 422 REASON_REQUIRED
+  - Chỉ dispatcher gọi được
+  - DISCARD đóng xung đột, payload còn nguyên, audit có người/lý do
+  - ACK_LATE làm POD biến khỏi danh sách LATE_SYNC OPEN (late_sync_ack_at khác null)
+  - ACK_LATE trên type CONFLICT bị từ chối
+  constraint: offline-pod
+  why_separate: Xử lý xung đột sau offline quyết định POD nào được nhận vào lịch sử giao. Đóng xung đột
+    và xác nhận POD đồng bộ trễ (hạn 8 giờ của hàng đợi offline).
+- key: E06-13
+  parent: null
+  title: '[F006] Quyền, RLS theo driver_code, ràng buộc thiết bị và test quyền'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - constraint:offline-pod
+  - role:qa
+  spec_refs:
+  - F006-A00
+  - FR-F006-601
+  - FR-F006-603
+  - FR-F006-604
+  - BL121
+  - BL124
+  - PERM061
+  - PERM062
+  - PERM063
+  - PERM130
+  - PERM133
+  - ADR-0004
+  - Q20
+  - F006-A05
+  - SC-011
+  depends_on:
+  - E06-10
+  - E04-24
+  body: |
+    **Mục tiêu:** Tài xế chỉ thấy tuyến/điểm dừng/POD của mình (RLS pods, pod_sync_batches, pod_sync_conflicts lọc driver_code = app.driver_code khi phiên chỉ có role driver); các vai trò khác theo ma trận A1–A9; driver đăng nhập từ thiết bị DRIVER_MOBILE ACTIVE gán cho user.
+    **Phạm vi:** Header X-Device-Code (+ chứng thư MDM [INFERRED, Q20]); Idempotency-Key bắt buộc ở A3, A4, A6, A8; log không có ảnh/chữ ký/token/URL ký.
+    **Spec:** A0 (FR-F006-601/604, BL121, BL124).
+    **Ghi chú kỹ thuật:** cách xác thực thiết bị phụ thuộc MDM của Khách hàng A (điểm mở).
+    **Phụ thuộc:** E12, E14 (devices), E04-24.
+    **Gộp thêm (E06-13):** Bảo vệ ranh giới dữ liệu tài xế và không lộ chứng cứ qua log. Kỹ thuật: quét log bằng test tự động (grep mẫu URL ký).
+  acceptance:
+  - Tài xế D01 gọi itinerary/POD của D02 nhận 403, truy vấn trực tiếp RLS trả 0 dòng (SC-011)
+  - Ma trận 5 vai trò × A1–A8 trả đúng 200/403
+  - Thiết bị không đăng ký hoặc không gán user bị DEVICE_NOT_ALLOWED
+  - Thiếu Idempotency-Key ở A3/A4/A6/A8 trả 400 IDEMPOTENCY_KEY_REQUIRED
+  - D01 gọi dữ liệu D02 nhận 403 ở mọi API; RLS trả 0 dòng
+  - Quét log sau chuỗi POD đầy đủ không thấy URL ký/token/nội dung file
+  - Thiết bị không gán user bị DEVICE_NOT_ALLOWED
+  constraint: offline-pod
+  why_separate: Bảo vệ dữ liệu POD cá nhân và ràng buộc thiết bị cho PWA offline. Bảo vệ dữ liệu POD cá
+    nhân của tài xế trong hệ thống có hàng đợi offline.
+- key: E06-14
+  parent: null
+  title: '[F006] PWA: service worker cache vỏ app và lịch trình, poll ETag 5 phút'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A01
+  - F006-A09
+  - FR-F006-201
+  - FR-F006-202
+  - ADR-0005
+  - ITINERARY_POLL_S
+  - SCR032
+  depends_on:
+  - E06-02
+  body: |
+    **Mục tiêu:** Mở SCR032 được khi offline: cache vỏ ứng dụng và response A1 của ngày; gọi lại khi mở app, khi online trở lại và poll 5 phút (ETag).
+    **Phạm vi:** Cache Storage + service worker (public/sw.js); không cache dữ liệu của người dùng khác (xóa cache khi đăng xuất, xem E06-19); Background Sync nếu trình duyệt hỗ trợ, nếu không thì flush khi app mở (iOS).
+    **Spec:** A1 (FE), ADR-0005 §2.2.
+    **Ghi chú kỹ thuật:** cập nhật phiên bản SW không làm mất hàng đợi.
+    **Phụ thuộc:** E06-02.
+  acceptance:
+  - 'Bật chế độ máy bay: mở lại SCR032 vẫn thấy lịch trình và bộ chứng cứ đã cache'
+  - Online trở lại làm mới lịch trình (304 khi không đổi)
+  - Cập nhật service worker không xóa hàng đợi IndexedDB
+  constraint: offline-pod
+  why_separate: Điều kiện để ghi POD offline; chỉ SCR032 được offline (ADR-0005 §2.1).
+- key: E06-15
+  parent: null
+  title: '[F006] SCR032: chụp ảnh (nén + SHA-256) và bảng ký tên'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - SCR032
+  - FR-F006-204
+  - FR-F006-205
+  - BL113
+  - E11
+  - E13
+  - E17
+  - E18
+  - MSG-032-03
+  - F006-A09
+  - ALG-001
+  - FR-F006-002
+  - ADR-0005
+  - POD_FILE_MAX_BYTES
+  depends_on:
+  - E06-20
+  body: |
+    **Mục tiêu:** Nút chụp E11/E13/E17 (tối đa 3 ảnh khác) với thumbnail ✓, xem lớn/chụp lại; E18 mở bảng ký toàn màn (やり直し/確定) xuất PNG.
+    **Phạm vi:** Dùng pipeline nén + hash (E06-15); kiểm ≤ 5 MB; ký bắt buộc ≥ 1 nét; hoạt động offline.
+    **Spec:** SCR032 E11, E13, E17, E18, R6.
+    **Ghi chú kỹ thuật:** quyền camera bị từ chối hiển thị hướng dẫn; chữ ký lưu PNG (xác nhận khách không cần chữ ký điện tử có giá trị pháp lý, điểm mở).
+    **Phụ thuộc:** E06-20.
+    **Gộp thêm (E06-15):** Ngay khi chụp, nén ảnh rồi tính SHA-256 trên đúng byte sẽ upload; chữ ký lưu PNG; lưu blob kèm hash vào bộ nhớ mã hóa. Kỹ thuật: dùng WebCrypto; xử lý ảnh lớn trên thiết bị yếu (không treo UI).
+  acceptance:
+  - Chụp ảnh hiển thị thumbnail ✓ và lưu hash; chụp lại thay thế
+  - Ký không có nét bị chặn với MSG-032-02
+  - Chụp/ký hoạt động ở chế độ máy bay
+  - Quyền camera bị từ chối có hướng dẫn rõ ràng
+  - Hash lưu khớp hash tính lại trên byte upload (đối chiếu với checksum S3)
+  - Ảnh ≤ 5 MB sau nén; ảnh sai định dạng bị từ chối với MSG tương ứng
+  - Chụp lại tạo hash mới và bỏ ảnh cũ khỏi bộ chứng cứ
+  constraint: offline-pod
+  why_separate: Ảnh/chữ ký phải chụp và hash được khi offline. Hash tính tại thiết bị là gốc chứng cứ
+    (DR-POD-01) của POD offline.
+- key: E06-16
+  parent: null
+  title: '[F006] PWA QueueCrypto: khóa AES-GCM 256 không xuất được, gắn user + thiết bị'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - FR-F006-602
+  - BL117
+  - ADR-0005
+  - NFR-SEC-03
+  - SC-006
+  depends_on: []
+  body: |
+    **Mục tiêu:** Khi đăng nhập sinh CryptoKey AES-GCM 256 extractable:false lưu trong IndexedDB keys theo (user_sub, device_code); mỗi mục mã hóa với IV 12 byte ngẫu nhiên.
+    **Phạm vi:** Xóa khóa + DB khi hàng đợi rỗng lúc đăng xuất; giữ khóa tới khi đăng nhập lại đúng user trên đúng thiết bị (phiên OIDC hết hạn khi offline là điểm mở); không ghi khóa/plaintext ra localStorage hay log.
+    **Spec:** A9 (FE), ADR-0005 §2.3.
+    **Ghi chú kỹ thuật:** module src/lib/client/queue-crypto.ts; test với DevTools.
+    **Phụ thuộc:** E12 (phiên OIDC).
+  acceptance:
+  - Đọc IndexedDB bằng DevTools chỉ thấy ciphertext; khóa extractable:false (SC-006)
+  - Mỗi mục dùng IV riêng; giải mã sai user/thiết bị thất bại
+  - Hàng đợi rỗng + đăng xuất thì khóa và DB bị xóa
+  constraint: offline-pod
+  why_separate: Yêu cầu bảo mật bắt buộc của hàng đợi offline (NFR-SEC-03).
+- key: E06-17
+  parent: null
+  title: '[F006] PWA PodOfflineQueue: IndexedDB, SM-001, chính sách tuổi hàng đợi 6h/8h'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - BL117
+  - BL118
+  - SM-001
+  - FR-F006-209
+  - FR-F006-401
+  - ALG-001
+  - BL119
+  - ADR-0005
+  - MSG-032-11
+  - MSG-032-12
+  - OFFLINE_QUEUE_WARN_H
+  - OFFLINE_QUEUE_MAX_H
+  depends_on:
+  - E06-15
+  - E06-16
+  - E06-03
+  body: |
+    **Mục tiêu:** Hàng đợi lưu mục {idempotency_key, order_line_id, route_version_no, payload, files, state, attempts, last_error, created_at} mã hóa; trạng thái DRAFT/QUEUED/SENDING/DONE/DUPLICATE/CONFLICT/REJECTED/RESOLVED.
+    **Phạm vi:** enqueue khi 納品完了 mà offline hoặc khi A3 lỗi mạng/5xx; idempotency_key sinh MỘT lần lúc bấm 納品完了 và giữ khi sửa mục REJECTED; bản nháp tự lưu mã hóa sau mỗi thay đổi (E28); mục DONE/DUPLICATE xóa blob, giữ biên nhận 24 giờ; thông báo chuyển đổi kiểm theo validatePodEvidence.
+    **Spec:** A9, SM-001.
+    **Ghi chú kỹ thuật:** module src/lib/client/pod-offline-queue.ts; xử lý trình duyệt xóa dữ liệu site (RISK-06).
+    **Phụ thuộc:** E06-15, E06-16, E06-03.
+    **Gộp thêm (E06-17):** Tuổi hàng đợi = now − created_at mục cũ nhất chưa ở trạng thái kết thúc; ≥ 6 giờ banner cam, ≥ 8 giờ khóa nút 納品完了 khi offline và không nhận POD offline mới; không xóa mục. Kỹ thuật: dùng thời gian đơn điệu hoặc đồng hồ thiết bị có kiểm lệch (RISK đồng hồ sai).
+  acceptance:
+  - Offline hoàn tất POD tạo mục QUEUED; đóng/mở lại app không mất dữ liệu
+  - Sửa mục REJECTED giữ nguyên idempotency_key
+  - Mục ACCEPTED/DUPLICATE xóa blob và giữ biên nhận (order_no, pod_id, giờ) 24 giờ
+  - Mọi cạnh SM-001 có test đơn vị
+  - 'Giả lập đồng hồ +6h: banner cam; +8h: nút 納品完了 khóa khi offline, mục cũ còn nguyên (SC-007)'
+  - Online trở lại thì nút mở lại và mục cũ được gửi
+  - Ngưỡng đọc từ cấu hình
+  constraint: offline-pod
+  why_separate: Lõi hàng đợi offline có mã hóa theo ADR-0005; cần test riêng. Giới hạn 8 giờ của hàng
+    đợi offline (NFR-AVL-02).
+- key: E06-18
+  parent: null
+  title: '[F006] PWA flush: upload ảnh rồi gửi lô A4, backoff, Background Sync'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - F006-A04
+  - BL118
+  - ALG-001
+  - POD_SYNC_BATCH_MAX
+  - POD_FLUSH_INTERVAL_S
+  - POD_BACKOFF_S
+  depends_on:
+  - E06-17
+  - E06-04
+  - E06-08
+  body: |
+    **Mục tiêu:** Flush khi online event, app focus, mỗi 60 giây khi có mục, và Background Sync nếu hỗ trợ; gom tối đa 20 mục/lô; mỗi mục: A2 → PUT S3 (kèm checksum) → A4.
+    **Phạm vi:** Backoff 30s, 1, 2, 5, 10 phút khi lỗi mạng/5xx, mục giữ 送信待ち; xử lý kết quả từng mục (ACCEPTED/DUPLICATE xóa; CONFLICT chuyển đọc-chỉ; REJECTED hiện lỗi); batch_key sinh một lần cho một lô.
+    **Spec:** A9 flush, ALG-001.
+    **Ghi chú kỹ thuật:** không upload lại file đã uploaded; HEAD lỗi (503) giữ mục.
+    **Phụ thuộc:** E06-17, E06-04, E06-08.
+  acceptance:
+  - 'Máy bay → 3 POD → bật mạng: queue rỗng sau khi 3 ACCEPTED (US011)'
+  - 'Mất mạng giữa lúc gửi: mục về QUEUED với backoff đúng chuỗi, không mất'
+  - Gửi lại lô cùng batch_key không tạo POD trùng
+  - Mỗi lô ≤ 20 mục
+  constraint: offline-pod
+  why_separate: Đường đồng bộ idempotent của hàng đợi offline.
+- key: E06-19
+  parent: null
+  title: '[F006] PWA chặn đăng xuất khi hàng đợi còn mục chưa đồng bộ, dọn khóa và cache khi rỗng'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - BL127
+  - FR-F006-602
+  - ADR-0005
+  depends_on:
+  - E06-17
+  - E06-16
+  body: |
+    **Mục tiêu:** Không đăng xuất được khi còn mục 送信待ち/送信中/競合/却下 chưa được tài xế xác nhận (trừ khi MDM xóa từ xa); hàng đợi rỗng thì xóa khóa, DB và cache dữ liệu lịch trình.
+    **Phạm vi:** Hiển thị lý do chặn và đường đến R5; [INFERRED] theo BL127.
+    **Spec:** BL127.
+    **Ghi chú kỹ thuật:** phiên OIDC hết hạn khi offline vẫn giữ hàng đợi.
+    **Phụ thuộc:** E06-17, E06-16.
+  acceptance:
+  - 'Còn mục chưa đồng bộ: đăng xuất bị chặn kèm thông báo'
+  - 'Hàng đợi rỗng: đăng xuất xóa khóa, IndexedDB và cache lịch trình'
+  - Mục CONFLICT/REJECTED chưa xác nhận vẫn chặn đăng xuất
+  constraint: offline-pod
+  why_separate: Bảo vệ dữ liệu chưa đồng bộ của hàng đợi offline khi đăng xuất.
+- key: E06-20
+  parent: null
+  title: '[F006] SCR032 form POD: checklist theo rule, nhiệt, ngoại lệ, vị trí'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:temp-zones
+  spec_refs:
+  - SCR032
+  - F006-A01
+  - BL111
+  - BL112
+  - BL125
+  - DISC-001
+  - FR-F006-101
+  - FR-F006-208
+  - US010
+  - MSG-032-01
+  - MSG-032-02
+  - MSG-032-07
+  - BL115
+  - BL123
+  - G1
+  - E12
+  - E15
+  - E16
+  - E19
+  - MSG-032-04
+  - MSG-032-05
+  - MSG-032-06
+  depends_on:
+  - E06-02
+  - E06-03
+  body: |
+    **Mục tiêu:** Màn /driver/stops/[orderLineId]/pod: hiển thị E04–E07 (khách, SKU, điều kiện giao 車上/軒先, dải nhiệt, version tuyến), chọn kết quả E08, tên + quan hệ E09/E10, checklist E21/E22 theo bộ chứng cứ, trạng thái khóa khi thiếu điều kiện giao.
+    **Phạm vi:** Đổi checklist theo outcome (DISC-001) và điều kiện giao; E09 chặn ≥ 8 chữ số liền; form khóa với MSG-032-14 khi pod_blocked_reason; bản nháp tự lưu (E28); nút lớn ≥ 48px cho thao tác ngoài trời.
+    **Spec:** SCR032 §3–§7.
+    **Ghi chú kỹ thuật:** dùng validatePodEvidence dùng chung; không thu SĐT/địa chỉ.
+    **Phụ thuộc:** E06-02, E06-03.
+    **Gộp thêm (E06-20):** E12 nhập nhiệt (−40.0..40.0, nút −/+ 0.1) hiện ngay 範囲内/範囲外 theo dải SKU từ A1; ngoài dải tự chọn E15=品温逸脱 và MSG-032-05, vẫn hoàn tất được; E15/E16 theo outcome; E19 ghi tọa độ một điểm (không theo dõi). Kỹ thuật: location lưu kèm accuracy_m.
+  acceptance:
+  - ON_TRUCK hiện E11 (ảnh trên xe), ẩn E13/E14; DOORSTEP ngược lại (SC-002)
+  - Chọn 受領拒否/持ち戻り đổi checklist theo DISC-001 và bắt buộc mã/ghi chú/ảnh
+  - E21 liệt kê mục còn thiếu, chạm cuộn tới mục; E22 hiển thị n/m
+  - Điểm dừng thiếu điều kiện giao khóa form với MSG-032-14
+  - 5.0 ℃ (CHILLED) hiển thị 範囲内; 5.1 ℃ hiển thị 範囲外 và tự chọn 品温逸脱
+  - Ngoài miền −40..40 bị MSG-032-04, không gửi
+  - REFUSED thiếu ghi chú bị chặn MSG-032-06
+  - Tọa độ chỉ lấy một lần lúc hoàn tất khi bật E19
+  constraint: temp-zones
+  why_separate: Hiển thị biên ngưỡng nhiệt chính sách công ty (G1/G2) cho tài xế.
+- key: E06-21
+  parent: null
+  title: '[F006] SCR032: gửi 納品完了 online/offline và panel hàng đợi (R5)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - SCR032
+  - F006-A02
+  - F006-A03
+  - FR-F006-404
+  - FR-F006-405
+  - FR-F006-208
+  - E20
+  - MSG-032-08
+  - MSG-032-09
+  - MSG-032-10
+  - US010
+  - FR-F006-402
+  - FR-F006-407
+  - E02
+  - E03
+  - E23
+  - E24
+  - E25
+  - MSG-032-11
+  - MSG-032-12
+  - MSG-032-13
+  - MSG-032-16
+  - MSG-032-17
+  depends_on:
+  - E06-20
+  - E06-15
+  - E06-06
+  - E06-17
+  - E06-18
+  body: |
+    **Mục tiêu:** E20 chỉ bật khi đủ required_items và đã chọn kết quả; online gửi A2 → PUT S3 → A3; lỗi mạng/5xx tự đưa vào hàng đợi (MSG-032-10); offline enqueue (MSG-032-08).
+    **Phạm vi:** Nút khóa 2 giây chống double tap; idempotency_key sinh một lần; hiển thị mã lỗi 422 tương ứng; thành công MSG-032-09 và về lịch trình có dấu ✓.
+    **Spec:** SCR032 E20, Branches (Bước 5).
+    **Ghi chú kỹ thuật:** E20 khóa khi hàng đợi ≥ 8h và offline (E06-17).
+    **Phụ thuộc:** E06-20…32, E06-06, E06-17.
+    **Gộp thêm (E06-21):** E02 trạng thái mạng + số mục chờ, E23 danh sách mục (đơn, giờ ghi, trạng thái), E24 gửi ngay, E25 mục 却下 hiển thị lý do + 修正する mở lại form giữ idempotency_key; mục 競合 chỉ đọc kèm MSG-032-16; banner điểm dừng bị bỏ khỏi version mới (MSG-032-17). Kỹ thuật: dữ liệu từ IndexedDB, không từ server.
+  acceptance:
+  - 'Online: gửi thành công, toast MSG-032-09, về lịch trình'
+  - 'Mất mạng giữa chừng: mục vào hàng đợi, không mất dữ liệu, E02 hiển thị ''オフライン・送信待ち 1件'''
+  - Double tap không tạo 2 POD (cùng key)
+  - Lỗi 422 hiển thị đúng mục thiếu/đúng message JA
+  - Mỗi trạng thái 送信待ち/送信中/完了/重複/競合/却下 hiển thị đúng nhãn JA
+  - '却下: 修正する mở form với dữ liệu cũ, gửi lại dùng cùng idempotency_key'
+  - '競合: mục chỉ đọc, hiển thị MSG-032-16'
+  - Nút 今すぐ送信 ẩn khi offline
+  constraint: offline-pod
+  why_separate: Điểm chuyển giữa đường online và hàng đợi offline. Tài xế cần thấy trạng thái đồng bộ
+    của hàng đợi offline.
+- key: E06-22
+  parent: null
+  title: '[F006] SCR032 chế độ xem/訂正 POD và tab xung đột của điều phối'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:offline-pod
+  spec_refs:
+  - SCR032
+  - F006-A05
+  - F006-A06
+  - BL114
+  - FR-F006-406
+  - FR-F006-605
+  - US162
+  - E26
+  - E27
+  - MSG-032-15
+  - F006-A07
+  - F006-A08
+  - FR-F006-102
+  - FR-F006-403
+  - US161
+  - BL120
+  - SC-02
+  depends_on:
+  - E06-10
+  - E06-11
+  - E06-20
+  - E06-12
+  body: |
+    **Mục tiêu:** POD đã có hiển thị chỉ đọc (nhiều version) + nút 訂正 (E26) khi ca chưa 終業; E27 lý do 5..200; gửi tạo version mới.
+    **Phạm vi:** Chỉ hiển thị nút khi A1 trả pod và ca đang mở; xử lý 409 POD_VERSION_CONFLICT (tải lại) và 403 CORRECTION_WINDOW_CLOSED.
+    **Spec:** SCR032 E26, E27, Branches ('Đã có POD').
+    **Ghi chú kỹ thuật:** không cho đổi outcome/captured_at.
+    **Phụ thuộc:** E06-10, E06-11, E06-20.
+    **Gộp thêm (E06-22):** Điều phối thấy danh sách CONFLICT/LATE_SYNC, xem POD xung đột và POD đang có, quyết định ACCEPT/ACCEPT_AS_CORRECTION/DISCARD/ACK_LATE kèm lý do 5..200. Kỹ thuật: hiển thị ảnh qua view_url 5 phút.
+  acceptance:
+  - POD đã hoàn tất mở ở chế độ chỉ đọc, hiển thị version mới nhất
+  - Sửa với lý do < 5 ký tự bị chặn MSG-032-15
+  - Sau 終業 nút 訂正 ẩn; gọi API trả 403 hiển thị thông báo JA
+  - Danh sách lọc theo type/status; mở xem POD xung đột kèm file (hash) và POD hiện có
+  - Chỉ lựa chọn hợp lệ theo loại xung đột được bật
+  - Chỉ dispatcher thấy nút quyết định; reason bắt buộc
+  constraint: offline-pod
+  why_separate: Giao diện điều phối cho xung đột sau offline.
+- key: E06-23
+  parent: null
+  title: '[F006] Chốt thiết bị/trình duyệt tài xế và spike khả năng PWA trên thiết bị thật'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - ADR-0005
+  - Q20
+  - FR-F006-601
+  - NFR-AVL-02
+  depends_on: []
+  body: |
+    **Mục tiêu:** Có danh sách model thiết bị + trình duyệt được hỗ trợ và kết quả spike trên thiết bị thật (IndexedDB dung lượng ảnh, WebCrypto non-extractable, service worker, Background Sync có/không), trước sprint POD.
+    **Phạm vi:** Việc làm rõ với Khách hàng A (MDM, cách xác thực thiết bị) + test kỹ thuật. Kết quả quyết định thiết kế E06-13 (device binding), E06-18 (Background Sync).
+    **Spec:** ADR-0005 §4 (rủi ro trình duyệt), Q20.
+    **Ghi chú kỹ thuật:** kết quả ghi vào PREMISE nếu đổi thiết kế.
+    **Phụ thuộc:** none.
+  acceptance:
+  - Có bảng thiết bị/trình duyệt được hỗ trợ đã thống nhất với Khách hàng A
+  - Spike chứng minh lưu 20 ảnh nén + mã hóa + đọc lại trên thiết bị đích
+  - Ghi rõ tính năng không hỗ trợ (vd. Background Sync trên iOS) và cách thay thế
+  constraint: offline-pod
+  why_separate: Rủi ro trình duyệt của ADR-0005 quyết định khả thi của hàng đợi offline.
+- key: E06-24
+  parent: null
+  title: '[F006] Test complete_pod và test sửa POD theo version (SC-001…004, 010)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:temp-zones
+  spec_refs:
+  - F006-A03
+  - SC-001
+  - SC-002
+  - SC-003
+  - SC-004
+  - US010
+  - BL111
+  - BL115
+  - BL116
+  - BL118
+  - F006-A06
+  - SC-010
+  - US162
+  - BL114
+  - SM-002
+  depends_on:
+  - E06-05
+  - E06-06
+  - E06-07
+  - E06-11
+  body: |
+    **Mục tiêu:** Bộ test DB/API bảo vệ hành vi POD online: thiếu chứng cứ từng mục, 5,04/5,05 ℃, biên −18,0/5,0, REFUSED không ghi lịch sử, key trùng.
+    **Phạm vi:** Cả hai điều kiện giao; xác nhận ảnh hưởng 日付逆転 của lần giao sau (cùng fixture R-06).
+    **Spec:** SC-001…004, US010.
+    **Ghi chú kỹ thuật:** dùng fixture E04-25.
+    **Phụ thuộc:** E06-05, E06-06.
+    **Gộp thêm (E06-24):** Chứng minh version mới không đụng version cũ và delivery_history, trigger chặn UPDATE/DELETE, quy tắc cửa sổ sửa. Kỹ thuật: cần định nghĩa 終業 (xem gaps) trước khi test ca biên.
+  acceptance:
+  - Mọi mục required_items thiếu từng cái đều bị 422 đúng mục
+  - 5,04 ok, 5,05 cần TEMP_OUT_OF_BAND và 1 deviation
+  - REFUSED không thêm delivery_history; ca 日付逆転 sau đó không thấy dòng này
+  - Gửi 2 lần cùng key chỉ 1 POD
+  - Sửa tạo version 2; UPDATE trực tiếp pods/file_objects bị trigger chặn
+  - 'Hai người sửa cùng lúc: một thành công, một 409'
+  - delivery_history không đổi sau sửa (US162 kịch bản 1)
+  constraint: temp-zones
+  why_separate: Kiểm biên ngưỡng nhiệt và nguồn mốc 日付逆転.
+- key: E06-25
+  parent: null
+  title: '[F006] Test đồng bộ offline phía server: trùng, xung đột, trễ, lệch giờ (SC-005…009)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A04
+  - F006-A07
+  - F006-A08
+  - SC-005
+  - SC-007
+  - SC-008
+  - SC-009
+  - BL118
+  - BL119
+  - BL120
+  - BL122
+  - US161
+  depends_on:
+  - E06-08
+  - E06-09
+  - E06-10
+  - E06-12
+  body: |
+    **Mục tiêu:** Chứng minh idempotency mức POD và mức lô, cô lập lỗi từng mục, xung đột không tạo pods, LATE_SYNC và CLOCK_SKEW.
+    **Phạm vi:** Test API + DB: 3 POD gửi hai lần, một file sai checksum, dòng chuyển tài xế, giả lập +8h, resolve 4 quyết định.
+    **Spec:** SC-005, SC-007, SC-008, SC-009, US161.
+    **Ghi chú kỹ thuật:** test cùng đường online ↔ sync gửi trùng key (timeout sau khi server đã ghi).
+    **Phụ thuộc:** các issue nêu trên.
+  acceptance:
+  - '3 POD gửi hai lần: 3 ACCEPTED rồi 3 DUPLICATE; DB 3 POD'
+  - Một mục sai checksum REJECTED, mục khác ACCEPTED
+  - LINE_REASSIGNED tạo conflict, không tạo pods; ACCEPT tạo pods có resolved_conflict_id
+  - 'Mục > 8 giờ: late_sync=true và hiện ở A7; lệch giờ > 5 phút có CLOCK_SKEW'
+  - 'Cùng POD gửi online rồi nằm trong hàng đợi: kết quả DUPLICATE'
+  constraint: offline-pod
+  why_separate: Kiểm chứng NFR-AVL-02 phía máy chủ cho dữ liệu offline.
+- key: E06-26
+  parent: null
+  title: '[F006] Test PWA offline trên thiết bị thật: cắt mạng, ciphertext, giới hạn 8 giờ (US011)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:offline-pod
+  spec_refs:
+  - F006-A09
+  - SC-005
+  - SC-006
+  - SC-007
+  - US011
+  - NFR-AVL-02
+  - NFR-SEC-03
+  - BL117
+  - BL119
+  - BL127
+  depends_on:
+  - E06-18
+  - E06-17
+  - E06-19
+  - E06-23
+  body: |
+    **Mục tiêu:** Kiểm chứng đầu-cuối trên thiết bị đích: chế độ máy bay → 3 POD → bật mạng → 3 ACCEPTED; DevTools chỉ thấy ciphertext; đồng hồ +6h/+8h; chặn đăng xuất khi còn mục.
+    **Phạm vi:** Thiết bị theo bảng ở E06-23; cả trường hợp xóa dữ liệu trình duyệt (cảnh báo sớm), Background Sync có/không.
+    **Spec:** SC-005, SC-006, SC-007, US011.
+    **Ghi chú kỹ thuật:** ghi bằng chứng (log/ảnh chụp) vào báo cáo kiểm thử.
+    **Phụ thuộc:** E06-18…29, E06-23.
+  acceptance:
+  - 'Máy bay → 3 POD → có mạng: hàng đợi rỗng, DB 3 POD, không trùng (SC-005)'
+  - IndexedDB chỉ có ciphertext; CryptoKey extractable:false (SC-006)
+  - '+8h: không nhận POD offline mới, mục cũ còn và lên server thành late_sync (SC-007)'
+  - 'Còn mục chưa đồng bộ: đăng xuất bị chặn'
+  constraint: offline-pod
+  why_separate: Kiểm chứng yêu cầu offline phi chức năng (NFR-AVL-02, NFR-SEC-03) bằng thiết bị thật.
+unmapped:
+- spec: F006 FT06-05 trả hàng & claim (SC-34)
+  reason: 'R1.1 (P1): R1.0 chỉ ghi 受領拒否 / 持ち戻り và mã ngoại lệ, xử lý thủ công'
+- spec: F006 nhận một phần số lượng (D004)
+  reason: R1.1 cùng FT06-05
+- spec: F006 màn SC-31 ドライバー行程 và SC-24 納品履歴 (xem POD)
+  reason: Không có detail design trong LAB-4 (chỉ mô tả ngắn); SC-31 thuộc E07 (tuyến tài xế), xem POD
+    tại E04-37/E06-17
+- spec: F006 phía giờ lái xe (driver_work_logs, ca 終業, SCR033)
+  reason: Thuộc epic E07 do agent khác phụ trách; E06 chỉ ghi dependency cho E06-18
+- spec: F006 migration pods (outcome, evidence_rule_id, late_sync, ...), pod_sync_batches, pod_sync_conflicts,
+    pod_evidence_rules có version, file_objects và GAP-018/029/030/031/047
+  reason: Thuộc epic E14 (schema migration/prototype gap) do agent khác phụ trách; E06 chỉ ghi dependency
+- spec: F006 quản trị version pod_evidence_rules (maker-checker, ghi đè theo khách — Q15)
+  reason: Thuộc F001 (rule versions/approvals); E06 chỉ đọc rule hiệu lực

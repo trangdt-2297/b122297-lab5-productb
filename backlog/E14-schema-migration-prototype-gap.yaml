@@ -1,0 +1,1243 @@
+epic:
+  id: E14
+  title: Schema migration và xử lý 51 điểm lệch prototype (GAP-001..051)
+  spec_refs:
+  - ADR-0011
+  - database/prototype-vs-design
+  - GAP-001..GAP-051
+  - data-dictionary
+  release: R1.0
+  summary: 'Epic sở hữu mọi thay đổi schema: runner SQL có version, baseline V001–V009, các file V010–V239
+    theo dải ADR-0011 (nền tảng → master → nhập/lô → đơn → xuất/POD → tuyến → nhiệt/HACCP → truy xuất
+    → F013 → hàm → contract → quyền), kịch bản expand–contract và điểm rollback RP0/RP1. Epic feature
+    chỉ phụ thuộc vào các issue này; hàm DB nghiệp vụ (V180–V199) do epic feature viết.'
+issues:
+- key: E14-01
+  parent: null
+  title: '[Schema] Runner migration SQL: V/U, schema_migrations, kiểm sha256, khóa chạy'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - GAP-008
+  - DR-MIG-01
+  depends_on: []
+  body: |
+    **Mục tiêu:** Có công cụ chạy migration duy nhất cho mọi môi trường.
+    **Spec:** ADR-0011, GAP-008, DR-MIG-01
+    **Ghi chú kỹ thuật:** Runner tự viết nhỏ (phương án A của ADR-0011). Lock chống chạy đồng thời là [INFERRED].
+    **Phụ thuộc:** không có
+  acceptance:
+  - Runner Node (pg) đọc db/migrations/V{NNN}__{mô-tả}.sql và U{NNN}__… ; lệnh up, down N, status, verify
+  - 'Bảng schema_migrations(version, name, sha256, applied_at, applied_by, duration_ms, direction); sửa
+    một file V đã áp rồi chạy: dừng với lỗi sha256'
+  - Mỗi file chạy trong một transaction; file đánh dấu `-- no-transaction` (CREATE INDEX CONCURRENTLY)
+    chạy ngoài transaction
+  - 'Hai runner chạy cùng lúc: một bên chờ/từ chối nhờ advisory lock'
+  - Chạy bằng role app_migrator; test đơn vị cho runner chạy trong CI
+  constraint: none
+- key: E14-02
+  parent: null
+  title: '[Schema V001–V009] Baseline từ prototype và CI round-trip V*/U*'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - ADR-0002
+  - ADR-0004
+  - GAP-004
+  - GAP-002
+  - ADR-0003
+  depends_on:
+  - E14-01
+  body: "**Mục tiêu:** Chép 9 file prototype thành V001–V009 chạy được trên PostgreSQL thường (RDS) và\
+    \ tạo role DB riêng.\n**Spec:** ADR-0011, ADR-0002, ADR-0004, GAP-004, GAP-002\n**Ghi chú kỹ thuật:**\
+    \ Prototype: 001:3 (profiles.id → auth.users), 008:27-36 và 009 (grant). Dùng lại hàm prototype ở\
+    \ V005–V009, các hàm này được thay ở V180+ bởi epic feature.\n**Phụ thuộc:** E14-01\n**Gộp thêm (E14-02):**\
+    \ Mỗi PR chứng minh schema dựng lại và lùi được.  \n"
+  acceptance:
+  - V001–V009 chạy thành công trên Postgres trống không có schema auth; không còn tham chiếu auth.users
+    và service_role/anon/authenticated
+  - Tạo role app_migrator (owner schema), app_rw (không BYPASSRLS, không superuser), app_fn_owner (NOLOGIN,
+    sở hữu bảng/hàm)
+  - Có U009..U001 đưa về DB trống; seed 100–104 không nằm trong chuỗi V
+  - Mỗi file ghi sha256 vào schema_migrations; sửa file sau khi áp là lỗi
+  - 'CI: DB trống → V* hết → test SQL → U* về baseline → V* lại; fail khi có lỗi bất kỳ bước'
+  - Dump schema (đã chuẩn hóa) trước và sau round-trip giống nhau, lệch thì fail
+  - Job chạy trên mỗi PR đổi db/migrations và có thời gian chạy ≤15 phút [INFERRED]
+  - 'U* của pha contract tạo lại cấu trúc nhưng không phục hồi dữ liệu: được ghi nhận bằng chú thích bắt
+    buộc trong file'
+  constraint: none
+- key: E14-03
+  parent: null
+  title: '[Schema] Job expand → migrate → contract trên bản sao staging và gate contract'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - GAP-014
+  - GAP-023
+  - GAP-024
+  - GAP-051
+  depends_on:
+  - E14-02
+  body: |
+    **Mục tiêu:** Đổi kiểu/khóa/enum không mất dữ liệu và contract chỉ chạy khi bản app mới đã ổn.
+    **Spec:** ADR-0011, GAP-014, GAP-023, GAP-024, GAP-051
+    **Ghi chú kỹ thuật:** Áp cho dev/staging đang giữ dữ liệu prototype và mọi thay đổi sau go-live (ADR-0011 §2.4).
+    **Phụ thuộc:** E14-02
+  acceptance:
+  - Job nạp bản sao dữ liệu staging (đã che), chạy expand, migrate, contract; đếm dòng và checksum cột
+    trước/sau cho GAP-051, 014, 024 đều khớp
+  - Backfill theo lô ≤10.000 dòng, lock_timeout ngắn, có thể tạm dừng/tiếp tục
+  - File V200–V219 chỉ chạy khi có dấu "app mới đã chạy ổn" trong pipeline; thiếu dấu thì runner từ chối
+  - Báo cáo thời gian từng pha để cân nhắc cửa sổ bảo trì (qty int→numeric cần khóa bảng)
+  constraint: none
+- key: E14-04
+  parent: null
+  title: '[Schema V010–V013] users, user_roles, profiles → users và approvals'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-001
+  - GAP-003
+  - table:users
+  - table:user_roles
+  - ADR-0004
+  - ADR-0011
+  - NFR-SEC-02
+  - GAP-006
+  - table:approvals
+  - PERM132
+  - OP-04
+  depends_on:
+  - E14-02
+  body: |
+    **Mục tiêu:** Thay profiles bằng users (định danh OIDC) và user_roles (nhiều role/người, 11 role). [Blocker GAP-001, GAP-002]
+    **Spec:** GAP-001, GAP-002, GAP-003, table:users, table:user_roles, ADR-0004, ADR-0011, NFR-SEC-02
+    **Ghi chú kỹ thuật:** Cột *_by FK trỏ users nên nhóm này đi đầu; FK thiếu bổ sung ở E14-25. Subject của user prototype là giá trị tạm [INFERRED] cho đến lần đăng nhập OIDC đầu tiên.
+    **Phụ thuộc:** E14-02
+    **Gộp thêm (E14-04):** Bảng phiếu duyệt dùng chung với bất biến người duyệt ≠ người lập. [Blocker GAP-006]  Hàm decide_approval nằm trong F001 (V180+). target_id uuid vs master khóa text là OP-05 (giữ uuid theo F001).
+  acceptance:
+  - users có UK (oidc_issuer, oidc_subject), status ACTIVE/SUSPENDED/RETIRED; không có cột mật khẩu
+  - user_roles CHECK 11 role; UK (user_id, role) khi chưa thu hồi; granted_by ≠ user_id; approval_id bắt
+    buộc với approver, it_admin, master_admin
+  - 'Staging: mỗi profile thành 1 users + user_roles theo bảng ánh xạ §3 của prototype-vs-design; profile
+    role admin không có tương đương và được tách thủ công'
+  - Production bắt đầu rỗng; không có seed user thật trong chuỗi V
+  - 'Test SQL: chèn role sai/thiếu approval_id bị từ chối'
+  - CHECK decided_by <> requested_by và decided_by <> ALL excluded_approver_ids; kiểm bằng test chèn trực
+    tiếp
+  - UK (target_type, target_id) WHERE status = PENDING; trigger chỉ cho đổi từ PENDING sang trạng thái
+    khác một lần
+  - approval_no sinh dạng APR-000123; idempotency_key UK; correlation_id NN ; CHECK target_type chứa 7
+    loại của F001 cộng các loại feature khác cần (USER_ROLE, PURGE, LEGAL_HOLD, MIGRATION_SIGNOFF, DEVIATION_CLOSE,
+    …); danh sách cuối do quyết định ở gaps
+  constraint: none
+- key: E14-05
+  parent: null
+  title: '[Schema V014–V018] audit_log, idempotency_keys, legal_holds'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-005
+  - table:audit_log
+  - NFR-AUD-01
+  - ADR-0009
+  - FT12-02
+  - GAP-009
+  - table:idempotency_keys
+  - PERM134
+  - B4
+  - GAP-010
+  - table:legal_holds
+  - DR-RET-01
+  - PERM113
+  depends_on:
+  - E14-04
+  body: "**Mục tiêu:** Có bảng log thao tác append-only phục vụ audit và truy vết. [Blocker GAP-005]\n\
+    **Spec:** GAP-005, table:audit_log, NFR-AUD-01, ADR-0009, FT12-02\n**Ghi chú kỹ thuật:** Quyết định\
+    \ chuỗi hash (prev_hash/row_hash) và tranh chấp ghi song song: xem gaps.\n**Phụ thuộc:** E14-04\n\
+    **Gộp thêm (E14-05):** Bảng khóa chống gửi lặp cho API không có cột key riêng.  \n**Gộp thêm (E14-05):**\
+    \ Bảng legal hold với bất biến gỡ cần duyệt.  \n"
+  acceptance:
+  - Bảng theo data-dictionary §8.5 với category CHECK (AUTH/MASTER/STATE/APPROVAL/EXPORT/ADMIN/INTEGRATION),
+    correlation_id NN, row_hash NN
+  - Partition theo tháng kèm partition mặc định và hàm/job tạo partition trước hạn
+  - Index (entity_type, entity_id, occurred_at), (actor_user_id, occurred_at), (correlation_id)
+  - Trigger chặn UPDATE/DELETE được gắn ở E14-28; test SQL ở E14-28 kiểm lại
+  - PK (scope, key); request_hash char(64); status IN_PROGRESS/COMPLETED; expires_at mặc định now()+24h
+  - Cột idempotency_key cho loading_checks, allocation_runs, pods nằm ở E14-14/31/32 (cùng GAP-009)
+  - 'Hàm dọn khóa hết hạn chạy được theo lô; test: khóa hết hạn bị xóa, khóa còn hạn giữ nguyên'
+  - 'legal_holds theo data-dictionary §8.8: scope_type CHECK 6 giá trị, status ACTIVE/RELEASED, hold_no
+    LH-… ; CHECK RELEASED thì release_approval_id NN; placed_by NN ; Không có cột hay hàm xóa hold; chỉ
+    chuyển trạng thái ; Partition và purge được xử lý ở E14-22 và E12-16'
+  constraint: none
+- key: E14-06
+  parent: null
+  title: '[Schema V016–V017] file_objects và integration_jobs'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-018
+  - table:file_objects
+  - FR-REC-02
+  - DR-POD-01
+  - NFR-SEC-03
+  - GAP-011
+  - table:integration_jobs
+  - IF-ERP-01
+  - ADR-0010
+  depends_on:
+  - E14-04
+  body: |
+    **Mục tiêu:** Bảng metadata file thật thay hash giả. [Blocker GAP-018 — phần bảng gốc]
+    **Spec:** GAP-018, table:file_objects, FR-REC-02, DR-POD-01, NFR-SEC-03
+    **Ghi chú kỹ thuật:** Blocker GAP-018 gồm 4 mảnh: file_objects (issue này), receipt_photos (E14-11), deviation_evidence (E14-20), upload S3 (E12-14).
+    **Phụ thuộc:** E14-04
+    **Gộp thêm (E14-06):** Bảng job tích hợp có idempotency theo interface. [Blocker GAP-011 — phần bảng]  Cột order_lines.erp_ref của GAP-011 ở E14-14. Enum interface/status khác ADR-0010: xem gaps.
+  acceptance:
+  - CHECK sha256 khớp ^[0-9a-f]{64}$; size_bytes > 0; supersedes_id UK (ảnh mới thay ảnh cũ không xóa
+    cũ)
+  - purpose CHECK gồm RECEIPT_PHOTO, POD_PHOTO, POD_SIGNATURE, DEVIATION_EVIDENCE, RECALL_EVIDENCE, HACCP_RESOLUTION,
+    LOGGER_CSV, ERP_CSV, ARCHIVE_EXPORT và các giá trị bổ sung theo gaps (MIGRATION_SOURCE)
+  - retention_class, legal_hold, status ACTIVE/ORPHANED có mặt; index (entity_type, entity_id) và (sha256)
+  - Cột photo_* của receipts/pods/deviations bị bỏ ở E14-26, upload thật ở E12-14
+  - UK (interface, idempotency_key); status QUEUED/RUNNING/SUCCEEDED/FAILED/REJECTED/RETRYING; correlation_id
+    NN
+  - interface CHECK chứa ERP_ORDER_IN, ERP_SHIPMENT_OUT, ARCHIVE_EXPORT, AUDIT_EXPORT, MAIL_NOTIFY, MAP_MATRIX
+    và giá trị bổ sung sau khi gaps chốt (logger, inbound)
+  - Index phục vụ lấy job (status, next_retry_at) cho SKIP LOCKED
+  - 'Test: chèn trùng (interface, key) bị từ chối'
+  constraint: none
+- key: E14-07
+  parent: null
+  title: '[Schema V030, V116] rule_versions và tham số luật DRIVER lũy kế'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:driver-hours-2024
+  spec_refs:
+  - GAP-013
+  - table:rule_versions
+  - ADR-0006
+  - FT01-07
+  - NFR-SEC-02
+  - GAP-032
+  - G6
+  - FR-SCH-02
+  - OPS-LAW-01
+  - ADR-0008
+  depends_on:
+  - E14-04
+  body: |
+    **Mục tiêu:** rule_versions có trạng thái và duyệt maker-checker. [Blocker GAP-013]
+    **Spec:** GAP-013, table:rule_versions, ADR-0006, FT01-07, NFR-SEC-02
+    **Ghi chú kỹ thuật:** Bảng seed prototype chỉ đọc (001:10-17). API/màn SCR010 thuộc epic F001.
+    **Phụ thuộc:** E14-04
+    **Gộp thêm (E14-07):** rule_versions kind DRIVER mang đủ tham số tuần/tháng/năm/số ngày >14h. [Blocker GAP-032 — phần dữ liệu luật]  Giá trị lấy từ PREMISE G6 và data-dictionary, không chép nguyên văn RFP. Engine lũy kế thuộc epic F007.
+  acceptance:
+  - Thêm status DRAFT/PENDING_APPROVAL/ACTIVE/RETIRED, created_by, approval_id, approved_by với CHECK
+    ≠ created_by và ≠ last_edited_by, change_reason, params_schema_version, row_version
+  - Trigger rule_versions_immutable chặn UPDATE params/effective_from/kind khi ACTIVE/RETIRED và chặn
+    DELETE
+  - UNIQUE (kind, effective_from) WHERE status = ACTIVE; legal_basis bắt buộc khi kind = DRIVER
+  - Dòng seed prototype được gán ACTIVE và created_by hệ thống [INFERRED] khi migrate staging
+  - Khuôn params DRIVER gồm duty_warn/duty_max/rest_min/rest_target/continuous_drive_max/break_required/break_piece/avg_drive_2day
+    và thêm week_drive_max (44h, TB 2 tuần), duty_month_max (284h), duty_year_max (3.300h), over_14h_days_per_week_max
+    (2)
+  - Validation khuôn theo params_schema_version; bản thiếu khóa không kích hoạt được
+  - Seed bản v1 theo G6/PREMISE, legal_basis ghi nguồn MHLW chờ kiểm chứng (OPS-LAW-01)
+  - 'Test: lấy bản ACTIVE theo ngày áp dụng đúng (không có bản → RULE_VERSION_MISSING)'
+  constraint: driver-hours-2024
+- key: E14-08
+  parent: null
+  title: '[Schema V031–V034] rule_versions expand: uuid, kind, FK rule_version_id'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-051
+  - ADR-0011
+  - table:rule_versions
+  - GAP-014
+  - GAP-015
+  - table:receipts
+  - table:temperature_alarms
+  - table:route_versions
+  - table:loading_checks
+  - table:allocation_runs
+  - FR-SCH-04
+  depends_on:
+  - E14-07
+  body: |
+    **Mục tiêu:** Có khóa uuid song song cột cũ và bảng map.
+    **Spec:** GAP-051, ADR-0011, table:rule_versions
+    **Ghi chú kỹ thuật:** Bước contract (đổi FK sang uuid, bỏ cột int) ở E14-24.
+    **Phụ thuộc:** E14-07
+    **Gộp thêm (E14-08):** Giá trị kind mới chạy song song giá trị cũ.  Contract: CHECK chỉ còn giá trị mới ở E14-24.
+    **Gộp thêm (E14-08):** Giao dịch lưu version quy tắc bằng khóa ngoại thật.  Bản ghi cũ loading_checks chưa lưu version ngưỡng (GAP-015): quyết định gán version hay để NULL cho dữ liệu cũ ghi ở gaps.
+  acceptance:
+  - Thêm id_uuid (gen_random_uuid) và bảng rule_version_id_map(old int, new uuid); backfill đủ mọi dòng
+  - Thêm cột FK *_rule_version_uuid ở bảng con và backfill từ map; đếm dòng không NULL = số dòng có FK
+    cũ
+  - App ghi cả hai cột trong giai đoạn chuyển tiếp hoặc dùng trigger đồng bộ
+  - Down script cho expand và migrate có test
+  - CHECK kind nhận ALLOCATION và DELIVERY_WINDOW trong giai đoạn expand
+  - UPDATE chuyển ALLOCATION → DELIVERY_WINDOW theo lô; đếm trước/sau không mất dòng
+  - Loader quy tắc (rule-loader) đọc được cả hai giá trị khi chuyển tiếp
+  - 'Thêm temp_rule_version_id (receipts, temperature_alarms, loading_checks), driver_rule_version_id
+    (route_versions), rule_versions id jsonb → bảng/cột FK cho allocation_runs ; Backfill từ version_code;
+    dòng alarm có version_code = UNKNOWN được liệt kê riêng và xử lý theo quy tắc ghi trong issue (không
+    tự đoán) ; NOT NULL được bật ở pha contract sau khi backfill sạch ; Test: chèn giao dịch không có
+    version bị từ chối ở pha contract'
+  constraint: none
+- key: E14-09
+  parent: null
+  title: '[Schema V035–V037] skus và hợp đồng khách–SKU header + version'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:expiry-rules
+  spec_refs:
+  - GAP-012
+  - table:skus
+  - DR-MST-01
+  - FT01-01
+  - FT01-06
+  - table:customer_sku_agreements
+  - table:customer_sku_agreement_versions
+  - FT01-02
+  - BR-DELWIN-01
+  - R-06
+  depends_on:
+  - E14-04
+  body: "**Mục tiêu:** SKU có vòng đời và đổi dải nhiệt/loại hạn qua duyệt. [Blocker GAP-012 — phần SKU]\n\
+    **Spec:** GAP-012, table:skus, DR-MST-01, FT01-01, FT01-06\n**Phụ thuộc:** E14-04\n**Gộp thêm (E14-09):**\
+    \ Hợp đồng đặt được bản tương lai và giữ window_rule NULL nếu nguồn trống. [Blocker GAP-012 — phần\
+    \ hợp đồng]  \n"
+  acceptance:
+  - Thêm status vòng đời, effective_from/effective_to, approval_id, lane truy xuất (RICE/BEEF/INTERNAL)
+  - Trigger chặn sửa temp_band, expiry_type tại chỗ khi SKU đang có tồn; sửa phải qua phiếu duyệt
+  - 'Staging: SKU prototype được gán ACTIVE với effective_from hợp lý, test đếm không mất dòng'
+  - 'Không có DELETE: ngừng dùng bằng RETIRED'
+  - Bảng header + customer_sku_agreement_versions với vòng đời DRAFT → ACTIVE → RETIRED và effective_from/to
+  - Migrate mỗi dòng prototype thành header + version 1 ACTIVE; AGR-008/AGR-014 giữ window_rule NULL (không
+    mặc định ONE_THIRD)
+  - Bỏ UNIQUE (customer_code, sku_code) cũ, thay bằng ràng buộc trên header và khoảng hiệu lực không chồng
+    lấn
+  - 'Test: tạo version tương lai không ảnh hưởng version đang ACTIVE'
+  constraint: expiry-rules
+- key: E14-10
+  parent: null
+  title: '[Schema V038–V039] devices, pod_evidence_rules và travel_times cache'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-016
+  - table:devices
+  - table:drivers
+  - table:pod_evidence_rules
+  - FT01-05
+  - FT01-08
+  - NFR-SEC-01
+  - GAP-017
+  - table:travel_times
+  - IF-MAP-01
+  - FT11-05
+  depends_on:
+  - E14-04
+  - E14-02
+  body: |
+    **Mục tiêu:** Có master thiết bị, tài xế gắn tài khoản và quy tắc chứng cứ POD có version.
+    **Spec:** GAP-016, table:devices, table:drivers, table:pod_evidence_rules, FT01-05, FT01-08, NFR-SEC-01
+    **Ghi chú kỹ thuật:** PK devices là code còn F008 muốn khoảng hiệu lực (OP-07): giữ PK code theo data-dictionary.
+    **Phụ thuộc:** E14-04, E14-02
+    **Gộp thêm (E14-10):** travel_times lưu được nguồn và hạn của cache.  Nghĩa "24 giờ" chờ Q13; cột expires_at làm tham số hóa được.
+  acceptance:
+  - devices(code PK, device_type LOGGER/HANDHELD/DRIVER_MOBILE/SHARED_TERMINAL, zone, temp_band, location_codes,
+    csv_profile, status, approval_id, effective_from/to) với CHECK logger bắt buộc location/zone/temp_band
+  - drivers.user_id FK users UK, status ACTIVE/RETIRED; không có cột địa chỉ/điện thoại (DR-PRIV-01)
+  - pod_evidence_rules đổi PK sang id, thêm customer_code, version_no, band_scoped_items, effective_from,
+    status
+  - 'Test: logger thiếu zone bị từ chối; hai driver cùng user_id bị từ chối'
+  - Thêm fetched_at NN, provider NN (adapter hoặc MANUAL), expires_at NN = fetched_at + 24h (tham số),
+    distance_m
+  - Backfill dòng seed prototype với provider SEED để phân biệt
+  - Index tra cứu theo (from_code, to_code) và dọn dòng quá hạn theo lô
+  constraint: none
+- key: E14-11
+  parent: null
+  title: '[Schema V050–V053] receipts và lots (ngày lô, hiệu lực)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:expiry-rules
+  spec_refs:
+  - GAP-019
+  - table:receipts
+  - table:receipt_photos
+  - DR-LOT-01
+  - FR-REC-02
+  - table:lots
+  - table:lot_date_corrections
+  - OP-19
+  - ADR-0009
+  - FR-INV-03
+  depends_on:
+  - E14-06
+  - E14-08
+  body: |
+    **Mục tiêu:** Phiếu nhập có số lô nhà cung cấp và ảnh qua file_objects. [Blocker GAP-018 — phần receipt_photos]
+    **Spec:** GAP-018, GAP-019, table:receipts, table:receipt_photos, DR-LOT-01, FR-REC-02
+    **Ghi chú kỹ thuật:** Chi tiết cột theo technical-spec F002 §4.2 (epic F002).
+    **Phụ thuộc:** E14-06, E14-08
+    **Gộp thêm (E14-11):** Lô có hạn hiệu lực qua view và sửa ngày bằng bản ghi append-only.  Cách sửa ngày: version hay từ chối + nhập lại còn QN-F002-01 (OP-19), thiết kế theo version.
+  acceptance:
+  - Thêm receipts.supplier_lot_no (NN cho dữ liệu mới), temp_rule_version_id (E14-08), idempotency_key
+    giữ UNIQUE
+  - receipt_photos nối receipts ↔ file_objects (nhiều ảnh/phiếu); CHECK mỗi dòng nhập có ≥1 ảnh theo spec
+    F002
+  - photo_filename/photo_hash cũ giữ ở pha expand, bỏ ở E14-26
+  - 'Test: nhập thiếu supplier_lot_no bị từ chối ở dữ liệu mới'
+  - lot_date_corrections append-only; view v_lot_effective_dates cho ngày hiệu lực
+  - lots.supplier_lot_no NN trừ khi migration_row_id có giá trị (CHECK), cột migration_batch_id/migration_row_id
+    (nullable) chuẩn bị cho E14-23
+  - CHECK qty_on_hand >= 0 và qty_allocated <= qty_on_hand giữ nguyên (M23)
+  - 'Test: sửa ngày hạn tạo dòng correction, view trả ngày mới, gốc không đổi'
+  constraint: expiry-rules
+- key: E14-12
+  parent: null
+  title: '[Schema V054–V055] lot_events MOVED và lot_status_transitions'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:expiry-rules
+  spec_refs:
+  - GAP-049
+  - GAP-025
+  - table:lot_events
+  - ADR-0009
+  - FR-INV-05
+  - GAP-020
+  - table:lot_status_transitions
+  - B2
+  - FT03-03
+  depends_on:
+  - E14-11
+  body: "**Mục tiêu:** Dựng lại được \"lô ở đâu lúc nào\" và ghi override 賞味期限.\n**Spec:** GAP-049, GAP-025,\
+    \ table:lot_events, ADR-0009, FR-INV-05\n**Ghi chú kỹ thuật:** Phần luồng xác nhận trên SCR022 thuộc\
+    \ F004 (GAP-025), issue này chỉ làm schema.\n**Phụ thuộc:** E14-11\n**Gộp thêm (E14-12):** Bảng cấu\
+    \ hình chuyển trạng thái lô mà hàm DB tra cứu.  \n"
+  acceptance:
+  - CHECK event_type thêm MOVED, BEST_BEFORE_OVERRIDE, ALLOCATION_REVERSED, QTY_ADJUSTMENT, LOADED, UNLOADED,
+    SHIPPED và các loại F003 yêu cầu
+  - Thêm from_location, to_location, device_id; index (lot_id, occurred_at)
+  - USE_BY_BLOCK giữ nguyên; không có event nào cho phép override 消費期限
+  - Partition theo tháng theo ADR-0009 §2.5 (nối với E14-22)
+  - Bảng theo data-dictionary §1.12 với UK (from_status, to_status) và 4 dòng seed T1–T4 (T3/T4 requires_approval,
+    exclude_quarantined_by, blocks_on_open_deviation)
+  - Không có cạnh nào đưa available/quarantine thẳng sang scrapped
+  - 'Test SQL: truy vấn cạnh available → scrapped trả rỗng'
+  - Hàm change_lot_status tra bảng này (phần hàm thuộc epic F003, V180+)
+  constraint: expiry-rules
+  why_separate: BEST_BEFORE_OVERRIDE (chỉ 賞味期限, cần người xác nhận) và USE_BY_BLOCK (hard stop 消費期限) là
+    hai nhánh khác bản chất; tách để CHECK không lẫn.
+- key: E14-13
+  parent: null
+  title: '[Schema V056] Chốt và đổi kiểu số lượng thống nhất'
+  layer: mixed
+  role: BRSE
+  labels:
+  - layer:mixed
+  - role:brse
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-023
+  - OP-01
+  - S2-min-data-model
+  - ADR-0011
+  depends_on:
+  - E14-03
+  body: |
+    **Mục tiêu:** Một kiểu số lượng thống nhất trước khi viết migration E14-13.
+    **Spec:** GAP-023, OP-01, S2-min-data-model
+    **Ghi chú kỹ thuật:** F002/F003 đã viết numeric(12,3), F004 giữ int (OP-01).
+    **Phụ thuộc:** E14-03
+    **Gộp thêm (E14-13):** Toàn chuỗi số lượng cùng một kiểu.  Cần khóa bảng: chạy trong cửa sổ bảo trì (ADR-0011).
+  acceptance:
+  - Khách hàng A trả lời có/không có SKU bán lẻ theo kg; câu trả lời ghi vào PREMISE
+  - Quyết định kiểu cho receipts.qty, lots.*, order_lines.qty, allocations.qty, loading_checks, delivery_history
+  - E14-13 cập nhật theo quyết định
+  - ALTER TYPE mở rộng int → numeric(12,3) cho mọi cột số lượng trong danh sách quyết định, trong cửa
+    sổ bảo trì
+  - CHECK số chữ số thập phân theo unit master ở pha contract
+  - Đếm dòng và SUM trước/sau khớp trên bản sao staging
+  - 'Nếu quyết định giữ int: issue đóng với ghi chú, không có migration'
+  constraint: none
+- key: E14-14
+  parent: null
+  title: '[Schema V070–V072] order_lines và allocation_runs/allocations'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-024
+  - table:order_lines
+  - SM-F004-01
+  - FT05-04
+  - IF-ERP-01
+  - GAP-021
+  - GAP-009
+  - table:allocation_runs
+  - table:allocations
+  - FT03-03
+  depends_on:
+  - E14-06
+  body: |
+    **Mục tiêu:** Dòng đơn có máy trạng thái đầy đủ và mã tham chiếu ERP.
+    **Spec:** GAP-024, GAP-011, table:order_lines, SM-F004-01, FT05-04, IF-ERP-01
+    **Ghi chú kỹ thuật:** Contract (CHECK chỉ tập mới) ở E14-24. Blocker GAP-011 hoàn tất cùng E14-06.
+    **Phụ thuộc:** E14-06
+    **Gộp thêm (E14-14):** Phân bổ hủy được khi lô rời available và chạy lặp không trùng.  fn_release_allocations_for_lot (F004 A18) do epic F004 viết.
+  acceptance:
+  - 'CHECK status nhận tập cũ ∪ mới: CREATED, VALIDATED, ALLOCATED, LOADED, DISPATCHED, DELIVERED, DELIVERY_REFUSED,
+    UNDELIVERED, CANCELLED, UNALLOCATED, BUSINESS_REVIEW'
+  - Migrate giá trị cũ → mới theo SM-F004-01 (PENDING → VALIDATED hoặc CREATED theo quy tắc ghi trong
+    issue); đếm trước/sau khớp
+  - Thêm erp_ref (UK với erp_order_id + dòng khi có) cho idempotency nạp ERP
+  - 'DISPATCHED chỉ do hàm 出荷確定: CHECK/hàm chặn đường khác (kiểm ở epic F005)'
+  - allocation_runs thêm idempotency_key UK; allocations.status thêm CANCELLED, cancelled_reason (LOT_STATUS_CHANGED…)
+  - CHECK qty_allocated của lô giữ nhất quán khi hủy (kiểm bằng test hàm ở epic F004)
+  - allocation_runs là append-only (trigger ở E14-28)
+  - 'Test: chèn hai run cùng idempotency_key bị từ chối'
+  constraint: none
+- key: E14-15
+  parent: null
+  title: '[Schema V073–V075] business_review_items, delivery_history, delivery_reversals'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:traceability-legal
+  - constraint:expiry-rules
+  spec_refs:
+  - GAP-022
+  - table:business_review_items
+  - OP-13
+  - FT13-03
+  - G7
+  - GAP-050
+  - table:delivery_history
+  - OP-02
+  - DR-HIST-01
+  - BR-DATE-01
+  - ADR-0009
+  - GAP-027
+  - table:delivery_reversals
+  - FT04-07
+  - PERM047
+  depends_on:
+  - E14-14
+  body: "**Mục tiêu:** Hàng đợi 業務確認 nhận được cả dòng đơn, phiếu nhập và dòng migration.\n**Spec:** GAP-022,\
+    \ table:business_review_items, OP-13, FT13-03, G7\n**Ghi chú kỹ thuật:** UK dùng CREATE UNIQUE INDEX\
+    \ CONCURRENTLY (file no-transaction), kiểm trùng trước.\n**Phụ thuộc:** E14-14\n**Gộp thêm (E14-15):**\
+    \ Lịch sử giao nối với phân bổ và không ghi trùng.  order_line_id (F009 cần) chưa chốt (OP-02).\n\
+    **Gộp thêm (E14-15):** Đảo dòng giao cần phiếu duyệt.  \n"
+  acceptance:
+  - Thêm subject_type (ORDER_LINE/RECEIPT/MIGRATION_ROW), subject_id; UK đổi từ (order_line_id) sang (subject_type,
+    subject_id)
+  - reason_code thêm BEEF_ID_INVALID, RICE_TRACE_FIELDS_MISSING, DATE_AMBIGUOUS, CUSTOMER_CODE_CHANGED,
+    EXPIRY_BLANK, NEGATIVE_REFUND_ROW
+  - order_line_id nullable; dòng prototype migrate thành subject_type ORDER_LINE
+  - Không có giá trị nào cho phép "mặc định 1/3" hay "đệm 0" (test CHECK)
+  - Thêm allocation_id, pod_id, migration_row_id; UK (pod_id, allocation_id); view v_effective_delivery_history
+    loại dòng đã đảo
+  - Index (customer_code, sku_code, delivered_at DESC) phục vụ 日付逆転禁止; thêm index (lot_id)
+  - Ghi chỉ qua hàm fn_record_accepted_delivery (quyền INSERT chỉ cho owner hàm, siết ở E14-27)
+  - 'Test: hai lần ghi cùng (pod_id, allocation_id) bị từ chối ; Thêm approval_id NN FK approvals; mỗi
+    dòng giao chỉ đảo một lần (UK giữ) ; CHECK reason bắt buộc; approver ≠ sales_ops lập (kế thừa approvals)
+    ; Dữ liệu prototype cũ có approval_id NULL được xử lý bằng bản ghi approval hệ thống ghi rõ nguồn,
+    không để NULL [INFERRED]'
+  constraint: traceability-legal
+  why_separate: Mã bò sai độ dài phải vào BUSINESS-REVIEW chứ không bị từ chối hay đệm 0; mã lý do thuộc
+    luật truy xuất gạo/bò.
+- key: E14-16
+  parent: null
+  title: '[Schema V090–V091] shipments và loading_checks (check_type, allocation_id nullable)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-045
+  - GAP-046
+  - GAP-009
+  - table:shipments
+  - table:loading_checks
+  - SM-F005-01
+  depends_on:
+  - E14-14
+  body: |
+    **Mục tiêu:** Có 出荷便 và bằng chứng mọi lần quét kể cả BLOCKED.
+    **Spec:** GAP-045, GAP-046, GAP-009, table:shipments, table:loading_checks, SM-F005-01
+    **Phụ thuộc:** E14-14
+  acceptance:
+  - Bảng shipments (route × ngày) với status theo SM-F005-01
+  - loading_checks.allocation_id nullable, check_type LOAD_SCAN/PRE_SHIPMENT/UNLOAD, idempotency_key UK
+  - Mọi lần quét BLOCKED được ghi (test chèn không có allocation)
+  - loading_checks append-only giữ nguyên trigger prototype
+  constraint: none
+- key: E14-17
+  parent: null
+  title: '[Schema V092–V095] pods và pod_sync_batches/conflicts'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:temp-zones
+  - constraint:offline-pod
+  spec_refs:
+  - GAP-030
+  - GAP-031
+  - GAP-047
+  - GAP-009
+  - table:pods
+  - FT06-04
+  - BR-TEMP-02
+  - GAP-029
+  - table:pod_sync_batches
+  - table:pod_sync_conflicts
+  - ADR-0005
+  - FT06-03
+  - NFR-AVL-02
+  depends_on:
+  - E14-16
+  - E14-08
+  - E14-06
+  body: |
+    **Mục tiêu:** POD có kết quả giao, bản sửa và so nhiệt hàng.
+    **Spec:** GAP-030, GAP-031, GAP-047, GAP-009, table:pods, FT06-04, BR-TEMP-02
+    **Phụ thuộc:** E14-16, E14-08, E14-06
+    **Gộp thêm (E14-17):** Đồng bộ POD offline idempotent và có chỗ lưu xung đột. [Blocker GAP-029]  Role driver và UI offline ở epic F006/E12.
+  acceptance:
+  - pods.outcome DELIVERED/REFUSED/UNDELIVERED, exception_code/note; UK đổi từ order_line_id sang (order_line_id,
+    version_no) kèm supersedes_id
+  - Thêm idempotency_key, device_code, captured_at, cargo_temp_ok, temp_rule_version_id, deviation_id
+  - REFUSED/UNDELIVERED không sinh delivery_history (ràng buộc ở hàm epic F006); CHECK dữ liệu nhất quán
+  - 'Migrate POD prototype: version_no = 1 cho dòng hiện có; UK mới chạy bằng expand rồi contract'
+  - pod_sync_batches (idempotent theo khóa batch/thiết bị) và pod_sync_conflicts với trạng thái chờ điều
+    phối quyết định
+  - pods thêm sync_batch_id, late_sync, captured_at; không có cột cho SĐT người nhận (DR-PRIV-01)
+  - Hàng đợi quá 8 giờ được đánh dấu khóa ở phía hệ thống (cột/trạng thái) [INFERRED]
+  - 'Test: cùng batch gửi hai lần không tạo POD thứ hai'
+  constraint: temp-zones
+  why_separate: cargo_temp_ok và temp_rule_version_id gắn so nhiệt hàng lúc giao với dải/ngưỡng version
+    (BR-TEMP-02); tách để migrate cột này được kiểm riêng.
+- key: E14-18
+  parent: null
+  title: '[Schema V110–V115] routes, driver_work_logs và view giờ lái'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:driver-hours-2024
+  spec_refs:
+  - GAP-035
+  - GAP-036
+  - GAP-048
+  - GAP-034
+  - table:routes
+  - table:route_versions
+  - table:route_checks
+  - ADR-0008
+  - FR-SCH-04
+  - GAP-033
+  - table:driver_work_logs
+  - table:driver_actual_findings
+  - B6
+  - FT07-07
+  - table:driver_daily_totals
+  - OP-17
+  - FR-SCH-02
+  depends_on:
+  - E14-08
+  - E14-07
+  - E14-10
+  body: "**Mục tiêu:** Tuyến có vòng đời đủ, bản publish giữ tài xế/xe/luật, mọi lần kiểm giờ lái được\
+    \ lưu.\n**Spec:** GAP-035, GAP-036, GAP-048, GAP-034, table:routes, table:route_versions, table:route_checks,\
+    \ ADR-0008, FR-SCH-04\n**Phụ thuộc:** E14-08, E14-07, E14-10\n**Gộp thêm (E14-18):** Có sổ giờ làm\
+    \ thực tế của tài xế, bất biến. [Blocker GAP-033 — phần bảng]  \n**Gộp thêm (E14-18):** Tổng giờ theo\
+    \ ngày/tuần/tháng/năm truy vấn nhanh.  OP-17: ghi MV theo data-dictionary.\n"
+  acceptance:
+  - routes.status mở rộng DRAFT/CHECKED/PUBLISHED/REVISING/IN_PROGRESS/COMPLETED/CANCELLED; sửa tuyến
+    đã publish không đẩy tuyến về DRAFT
+  - route_versions thêm driver_code, vehicle_code, driver_rule_version_id NN, check_id
+  - route_checks append-only (MANUAL/PUBLISH) với activities_rev, rule_version_id, input_hash
+  - Hàm publish_route tự chạy checker trong cùng transaction thuộc epic F007; issue này cung cấp bảng
+  - driver_work_logs sự kiện DUTY_START/DRIVE/BREAK/WORK/WAIT/DUTY_END, source MANUAL (mở rộng TACHO sau),
+    điều chỉnh là bản ghi đảo có reverses_id
+  - driver_actual_findings append-only lưu vi phạm thực tế
+  - Index (driver_code, occurred_at); RLS phạm vi tài xế xử lý ở E14-27
+  - 'Test: không UPDATE/DELETE được (kiểm sau E14-28) ; View v_driver_work_segments dựng đoạn từ sự kiện;
+    MV driver_daily_totals tổng 拘束, lái, nghỉ theo ngày ; Chiến lược làm mới MV (sau mỗi ghi/theo lịch)
+    được chọn và đo: độ trễ dữ liệu ≤ giá trị ghi trong issue ; Test đối chiếu: tổng MV bằng tổng tay
+    trên bộ sự kiện mẫu, gồm ca ngày vắt qua nửa đêm ; MV có UNIQUE index để REFRESH CONCURRENTLY'
+  constraint: driver-hours-2024
+  why_separate: route_versions và route_checks là bằng chứng kiểm giờ lái (改善基準告示) khi publish; phải lưu
+    version luật DRIVER và kết quả mỗi lần kiểm.
+- key: E14-19
+  parent: null
+  title: '[Schema V130–V133] logger_imports, temperature_readings, alarms'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:temp-zones
+  spec_refs:
+  - GAP-038
+  - table:logger_imports
+  - table:temperature_readings
+  - FT08-01
+  - IF-LOG-01
+  - NFR-PERF-02
+  - GAP-039
+  - table:temperature_alarms
+  - FT08-02
+  - FT08-03
+  - Q16
+  depends_on:
+  - E14-06
+  - E14-10
+  - E14-08
+  body: "**Mục tiêu:** Có chỗ lưu import CSV, lỗi từng dòng và readings bất biến, index đúng. [Blocker\
+    \ GAP-038]\n**Spec:** GAP-038, table:logger_imports, table:temperature_readings, FT08-01, IF-LOG-01,\
+    \ NFR-PERF-02\n**Ghi chú kỹ thuật:** Tên giá trị nguồn khác nhau giữa ADR-0010 (LOGGER), architecture\
+    \ (CSV) và data-dictionary (LOGGER_CSV): dùng data-dictionary, xem gaps.\n**Phụ thuộc:** E14-06, E14-10,\
+    \ E14-08\n**Gộp thêm (E14-19):** Alarm gộp excursion và có đồng hồ SLA 15 phút.  \n"
+  acceptance:
+  - logger_imports (SHA-256 UK khi COMMITTED, status PREVIEWED/COMMITTED/…), logger_import_row_errors
+    append-only
+  - temperature_readings thêm logger_import_id, source (CSV/LOGGER…), khóa reading (logger_code, recorded_at)
+    UK
+  - Partition theo tháng và BRIN recorded_at, index (location_code, recorded_at)
+  - CHECK source gồm LOGGER_CSV, MIGRATION, SEED, INBOUND, LOADING, POD (data-dictionary §6.2); SIMULATED
+    bị bỏ khỏi production
+  - Thêm first/last/peak, duration, excursion_open, status OPEN/ACKNOWLEDGED/CLOSED, sla_due_at, first_reviewed_at
+    (ghi một lần), severity thêm CRITICAL
+  - temp_rule_version_id NN ở pha contract; temp_rule_version text bị bỏ
+  - first_reviewed_at chỉ ghi một lần (trigger)
+  - 'Test: hai reading liên tiếp cùng excursion có thể gộp vào một alarm theo khóa excursion'
+  constraint: temp-zones
+  why_separate: Readings là cơ sở đánh giá dải nhiệt và HACCP; khóa/partition/index quyết định idempotency
+    import và hiệu năng truy xuất.
+- key: E14-20
+  parent: null
+  title: '[Schema V134–V137] deviations và haccp_records'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:temp-zones
+  spec_refs:
+  - GAP-040
+  - table:deviations
+  - table:deviation_lots
+  - table:deviation_evidence
+  - FR-TEMP-04
+  - GAP-041
+  - table:haccp_records
+  - FT08-05
+  - FT08-06
+  - BR-HACCP-01
+  - F008-A18
+  depends_on:
+  - E14-19
+  - E14-06
+  - E14-04
+  body: "**Mục tiêu:** Một 逸脱 ảnh hưởng nhiều lô và chứng cứ là file thật. [Blocker GAP-018 — phần deviation_evidence]\n\
+    **Spec:** GAP-040, GAP-018, table:deviations, table:deviation_lots, table:deviation_evidence, FR-TEMP-04\n\
+    **Phụ thuộc:** E14-19, E14-06, E14-04\n**Gộp thêm (E14-20):** Có bảng hồ sơ HACCP và mục thiếu ghi\
+    \ chép. [Blocker GAP-041]  \n"
+  acceptance:
+  - deviation_lots (n lô/逸脱, impact ON_HAND/SHIPPED, quyết định từng lô); deviations.decision thêm MIXED;
+    trạng thái thêm PENDING_CLOSE
+  - deviation_evidence nối file_objects (SHA-256), bỏ evidence_files text ở E14-26
+  - deviations.lot_id nullable cho 逸脱 không có lô; location_code FK
+  - 'Test: 逸脱 vị trí cách ly nhiều lô tạo được nhiều dòng deviation_lots'
+  - haccp_records theo data-dictionary §6.6 gồm các record_type (MISSING, DAILY_SUPERVISOR_REVIEW, MONTHLY_MANAGER_REVIEW,
+    sổ vệ sinh, khách/tài xế)
+  - UNIQUE (record_type, logger_code, slot_from) để job 06:00 JST idempotent
+  - DATA_ARRIVED không tự đóng mục MISSING (ràng buộc/hàm kiểm ở epic F008)
+  - Append-only theo ADR-0009 (trigger ở E14-28); retention RET-1Y cho sổ vệ sinh/khách
+  constraint: temp-zones
+  why_separate: 逸脱 là hậu quả của vượt dải nhiệt và quyết định số phận lô (thả/hủy); cấu trúc nhiều lô
+    là điều kiện để cách ly đủ lô.
+- key: E14-21
+  parent: null
+  title: '[Schema V150–V153] recall và index truy xuất 3 năm'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  - constraint:traceability-legal
+  spec_refs:
+  - GAP-042
+  - table:recall_cases
+  - table:recall_case_lots
+  - table:recall_tasks
+  - FT09-03
+  - FR-TRC-02
+  - GAP-044
+  - GAP-043
+  - NFR-PERF-02
+  - F009-A2
+  - table:lots
+  - table:delivery_history
+  depends_on:
+  - E14-04
+  - E14-15
+  - E14-19
+  body: |
+    **Mục tiêu:** Hồ sơ thu hồi có duyệt đóng và đối soát theo lô × nơi. [Blocker GAP-042]
+    **Spec:** GAP-042, table:recall_cases, table:recall_case_lots, table:recall_tasks, FT09-03, FR-TRC-02
+    **Ghi chú kỹ thuật:** Q12 chờ trả lời (công thức đối soát).
+    **Phụ thuộc:** E14-04, E14-15, E14-19
+    **Gộp thêm (E14-21):** Truy xuất ≤60 giây trên 300.000 dòng xuất + 2,5 triệu readings.  API tìm theo SKU/NCC và join delivery_reversals (GAP-043) thuộc epic F009.
+  acceptance:
+  - 'recall_cases (trạng thái đến PENDING_CLOSE, trigger_type), recall_case_lots (hạt lô × nơi: kho/khách),
+    recall_tasks'
+  - Đóng hồ sơ qua approvals (người duyệt ≠ người lập)
+  - FK tới lots, delivery_history, approvals đầy đủ; không có DELETE
+  - Công thức đối soát [Q12] không nằm trong schema; cột đủ để hai phương án
+  - Thêm index lots(beef_individual_id), trigram lots(rice_origin), allocations(lot_id), loading_checks(allocation_id),
+    delivery_history(lot_id), temperature_readings(location_code, recorded_at)
+  - Mọi index tạo bằng CREATE INDEX CONCURRENTLY trong file `-- no-transaction`
+  - EXPLAIN trên dataset cỡ NFR-PERF-02 cho thấy dùng index (không Seq Scan) với 5 truy vấn truy xuất
+    tiêu biểu
+  - Truy xuất 1 lô ≤60 giây trên dataset E15-09 (đo ở E15-09)
+  constraint: traceability-legal
+  why_separate: Thu hồi và truy xuất liên quan trực tiếp tới luật truy xuất gạo/bò và an toàn thực phẩm.
+- key: E14-22
+  parent: null
+  title: '[Schema V154] Partition theo tháng cho bảng lớn và job tạo partition'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-010
+  - NFR-PERF-02
+  - ADR-0009
+  - table:temperature_readings
+  - table:delivery_history
+  - table:lot_events
+  - table:audit_log
+  depends_on:
+  - E14-05
+  - E14-12
+  - E14-15
+  - E14-19
+  - E14-03
+  body: |
+    **Mục tiêu:** Bảng lớn chia partition để truy xuất nhanh và lưu trữ theo tháng.
+    **Spec:** GAP-010, NFR-PERF-02, ADR-0009, table:temperature_readings, table:delivery_history, table:lot_events, table:audit_log
+    **Ghi chú kỹ thuật:** Production bắt đầu từ DB trống nên tạo partition ngay; phần chuyển dữ liệu cho staging.
+    **Phụ thuộc:** E14-05, E14-12, E14-15, E14-19, E14-03
+  acceptance:
+  - temperature_readings, delivery_history, lot_events, audit_log partition theo tháng; partition mặc
+    định bắt dòng ngoài dải
+  - Job tạo partition tháng kế tiếp trước 7 ngày; thiếu partition sinh alert
+  - 'Staging có dữ liệu: chuyển bảng thường → partition bằng expand–contract không mất dòng (đếm + checksum)'
+  - UK/FK phải gồm cột partition key hoặc được thiết kế lại; test nêu rõ từng ràng buộc
+  constraint: none
+- key: E14-23
+  parent: null
+  title: '[Schema V170–V172] migration_batches, migration_rows và cột lineage'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - table:migration_batches
+  - table:migration_rows
+  - DR-MIG-01
+  - ACC-MIG-01
+  - W3-03
+  - ADR-0011
+  depends_on:
+  - E14-11
+  - E14-15
+  - E14-06
+  - E14-04
+  body: |
+    **Mục tiêu:** Hạ tầng lineage cho F013.
+    **Spec:** table:migration_batches, table:migration_rows, DR-MIG-01, ACC-MIG-01, W3-03, ADR-0011
+    **Phụ thuộc:** E14-11, E14-15, E14-06, E14-04
+  acceptance:
+  - migration_batches với CHECK source_count = accepted + rejected + duplicate khi RECONCILED/SIGNED_OFF,
+    review_open_count = 0 mới RECONCILED, signoff_approval_id NN khi SIGNED_OFF
+  - migration_rows UK (batch_id, source_row_no), reason_code ≠ UNKNOWN khi REJECTED/REVIEW; trigger chỉ
+    cho result đổi một lần REVIEW → ACCEPTED/REJECTED
+  - lots.migration_batch_id/migration_row_id và delivery_history.migration_row_id FK; business_review_items
+    nhận subject MIGRATION_ROW
+  - Test các CHECK bằng dữ liệu cố ý sai
+  constraint: none
+- key: E14-24
+  parent: null
+  title: '[Schema V200–V205] Contract rule_versions và order_lines.status'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-051
+  - GAP-014
+  - GAP-015
+  - ADR-0011
+  - table:rule_versions
+  - GAP-024
+  - W2-12
+  - table:order_lines
+  - table:business_review_items
+  - table:delivery_history
+  depends_on:
+  - E14-08
+  - E14-03
+  - E14-14
+  - E14-15
+  body: "**Mục tiêu:** Kết thúc chuyển đổi rule_versions.\n**Spec:** GAP-051, GAP-014, GAP-015, ADR-0011,\
+    \ table:rule_versions\n**Phụ thuộc:** E14-08, E14-03, E14-14, E14-15\n**Gộp thêm (E14-24):** Chốt\
+    \ tập trạng thái và khóa duy nhất mới.  \n"
+  acceptance:
+  - FK các bảng con trỏ cột uuid, đổi tên cột, bỏ cột int và bảng map giữ lại tới khi kiểm xong
+  - CHECK kind chỉ còn TEMP/DRIVER/DELIVERY_WINDOW; cột text version_code ở bảng giao dịch bị bỏ
+  - Bật NOT NULL cho *_rule_version_id sau khi backfill sạch
+  - Chỉ chạy khi gate "app mới đã chạy ổn" (E14-03); down tạo lại cấu trúc, không phục hồi dữ liệu (chú
+    thích trong file)
+  - CHECK order_lines.status chỉ còn tập mới
+  - Bỏ UK cũ (order_line_id) của business_review_items và index cũ của delivery_history sau khi UK mới
+    đã chạy ổn
+  - Kiểm không có dòng trùng trước khi tạo UK; trùng thì dừng và xử lý tay
+  - Gate contract bắt buộc
+  constraint: none
+- key: E14-25
+  parent: null
+  title: '[Schema V206–V210] Khóa ngoại thiếu: NOT VALID, làm sạch mồ côi, VALIDATE (GAP-008)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-008
+  - ADR-0011
+  - table:receipts
+  - table:lot_events
+  - table:pods
+  - table:loading_checks
+  - table:temperature_alarms
+  - table:deviations
+  - table:route_activities
+  depends_on:
+  - E14-04
+  - E14-20
+  - E14-18
+  - E14-03
+  body: |
+    **Mục tiêu:** Mọi tham chiếu có FK, cột *_by trỏ users.
+    **Spec:** GAP-008, ADR-0011, table:receipts, table:lot_events, table:pods, table:loading_checks, table:temperature_alarms, table:deviations, table:route_activities
+    **Phụ thuộc:** E14-04, E14-20, E14-18, E14-03
+  acceptance:
+  - Danh sách đủ các cột thiếu FK của GAP-008 (receipts.lot_id, lot_events.actor_id/deviation_id/order_line_id,
+    pods.route_id, loading_checks.deviation_id, temperature_alarms.*, deviations.*, route_activities.*,
+    mọi *_by) với trạng thái từng cột
+  - ADD CONSTRAINT … NOT VALID ở expand, báo cáo dòng mồ côi và xử lý trên staging, rồi VALIDATE CONSTRAINT
+    ở contract
+  - Production (DB trống) chạy thẳng FK đầy đủ
+  - 'Test: chèn tham chiếu không tồn tại bị từ chối ở mọi cột trong danh sách'
+  constraint: none
+- key: E14-26
+  parent: null
+  title: '[Schema V211–V219] Bỏ profiles, photo_*, evidence_files; siết NOT NULL cuối'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - data-dictionary-8.9
+  - table:profiles
+  depends_on:
+  - E14-24
+  - E14-25
+  - E14-11
+  - E14-20
+  body: |
+    **Mục tiêu:** Dọn cấu trúc cũ sau khi app mới ổn.
+    **Spec:** ADR-0011, data-dictionary-8.9, GAP-001, GAP-018, table:profiles
+    **Phụ thuộc:** E14-24, E14-25, E14-11, E14-20
+  acceptance:
+  - Bỏ profiles (đã có users/user_roles), receipts.photo_*, pods.photos, deviations.evidence_files sau
+    khi file_objects là nguồn
+  - Siết NOT NULL/CHECK còn lại theo danh sách của các issue expand
+  - Kiểm không còn tham chiếu code tới cột bị bỏ (grep CI)
+  - Down tạo lại cấu trúc, không dữ liệu (chú thích)
+  constraint: none
+- key: E14-27
+  parent: null
+  title: '[Schema V220–V228] RLS theo biến phiên và quyền it_admin/app_rw'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-004
+  - PERM130
+  - ADR-0004
+  - table:routes
+  - table:route_versions
+  - table:pods
+  - table:driver_work_logs
+  - PERM131
+  - ADR-0003
+  depends_on:
+  - E14-18
+  - E14-17
+  - E14-10
+  body: |
+    **Mục tiêu:** Policy đọc app.driver_code cho các bảng phạm vi tài xế.
+    **Spec:** GAP-004, PERM130, ADR-0004, table:routes, table:route_versions, table:pods, table:driver_work_logs
+    **Ghi chú kỹ thuật:** Test ma trận role × bảng chạy ở E12-10 và E15.
+    **Phụ thuộc:** E14-18, E14-17, E14-10
+    **Gộp thêm (E14-27):** it_admin không ghi dữ liệu nghiệp vụ và role app không có quyền thừa. [GAP-003 phía DB]  API phía code (GAP-003) ở E12-03.
+  acceptance:
+  - 'Policy cho routes, route_versions, pods, driver_work_logs, route_activities: role driver chỉ thấy
+    dòng có driver_code = current_setting(app.driver_code)'
+  - Phiên tài xế A đọc tuyến/POD của B qua SQL trực tiếp trả rỗng
+  - Biến phiên thiếu thì trả rỗng (fail-closed)
+  - Policy không dùng cho role khác ngoài quyền xem theo permissions-matrix
+  - 'RLS: phiên chỉ có role it_admin bị từ chối INSERT/UPDATE trên lots, order_lines, allocations, pods,
+    routes, deviations…'
+  - app_rw chỉ có quyền bảng tối thiểu và EXECUTE hàm được phép; hàm private_* không cấp; không BYPASSRLS
+  - Mọi hàm SECURITY DEFINER có SET search_path cố định (CI kiểm danh sách)
+  - 'Test chạy ghi bằng it_admin trên từng bảng nghiệp vụ trong danh sách: tất cả bị từ chối'
+  constraint: none
+- key: E14-28
+  parent: null
+  title: '[Schema V229–V239] Trigger append-only mọi bảng sự kiện và chặn TRUNCATE (GAP-007)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - GAP-007
+  - GAP-004
+  - ADR-0009
+  - NFR-AUD-01
+  - B5
+  depends_on:
+  - E14-05
+  - E14-12
+  - E14-15
+  - E14-18
+  - E14-19
+  - E14-20
+  - E14-17
+  body: |
+    **Mục tiêu:** Mọi bảng sự kiện chặn UPDATE/DELETE/TRUNCATE; role app bị thu quyền.
+    **Spec:** GAP-007, GAP-004, ADR-0009, NFR-AUD-01, B5
+    **Ghi chú kỹ thuật:** Đi cuối chuỗi để không khóa chính runner (ADR-0011 §2.3).
+    **Phụ thuộc:** E14-05, E14-12, E14-15, E14-18, E14-19, E14-20, E14-17
+  acceptance:
+  - Trigger forbid_mutation gắn cho 15 bảng append-only theo data-dictionary (gồm temperature_readings,
+    pods, allocation_runs, audit_log, route_checks, driver_actual_findings, logger_import_row_errors…)
+  - Statement trigger chặn TRUNCATE; revoke UPDATE/DELETE/TRUNCATE khỏi app_rw trên các bảng đó
+  - 'Chạy UPDATE/DELETE/TRUNCATE bằng role app trên từng bảng: lỗi APPEND_ONLY_TABLE'
+  - Seed/xóa dữ liệu cho môi trường thử dùng role riêng không phải app_rw; không còn TRUNCATE trong seed
+    production
+  constraint: none
+- key: E14-29
+  parent: null
+  title: '[Schema] Lint dải V và bảng phủ GAP → issue'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - ADR-0003
+  - GAP-020
+  - GAP-028
+  - GAP-034
+  - GAP-037
+  - GAP-001..051
+  - GAP-026
+  - database/prototype-vs-design
+  depends_on:
+  - E14-02
+  body: |
+    **Mục tiêu:** File migration nằm đúng dải và thứ tự phụ thuộc; epic feature thêm hàm DB không phá thứ tự.
+    **Spec:** ADR-0011, ADR-0003, GAP-020, GAP-028, GAP-034, GAP-037
+    **Phụ thuộc:** E14-02
+    **Gộp thêm (E14-29):** Mọi điểm lệch có chủ; điểm "chấp nhận được" được ghi quy ước để không bị hiểu nhầm.  Ghi bảng phủ vào docs; không sửa nội dung nguồn LAB-4.
+  acceptance:
+  - Lint CI kiểm mỗi file V nằm đúng dải của nhóm (V010–V029 … V220–V239) và không đảo thứ tự phụ thuộc
+    FK
+  - Mỗi file V có file U cùng số; thiếu U thì CI fail
+  - File hàm theo feature đặt trong V180–V199, đặt tên V{NNN}__fn_<feature>_<tên> và danh sách hàm SECURITY
+    DEFINER đi kèm
+  - Tài liệu ngắn mô tả quy ước cho epic feature; hàm cho GAP-020, 028, 034, 037 được ghi là do epic F003,
+    F004, F007 làm
+  - Bảng GAP-001..GAP-051 → issue (key) → trạng thái, trong đó 15 Blocker (001, 002, 003, 005, 006, 011,
+    012, 013, 018, 029, 032, 033, 038, 041, 042) đều trỏ tới issue cụ thể
+  - GAP-026 ghi quy ước chọn version theo ngày giao cho cửa sổ giao vào technical-spec F004 [chờ khách
+    xác nhận]
+  - GAP-028 và GAP-037 ghi đã giao cho epic F004 và F007 làm trong hàm DB tương ứng
+  - Cập nhật prototype-vs-design khi từng issue đóng (cột trạng thái)
+  constraint: none
+- key: E14-30
+  parent: null
+  title: '[Schema] Gắn tag schema và script snapshot RP0/RP1 (rollback cutover)'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E14
+  - release:R1.0
+  spec_refs:
+  - ADR-0011
+  - S4-02
+  - ACC-GO-01
+  - NFR-BCP-01
+  depends_on:
+  - E14-01
+  - E12-23
+  body: |
+    **Mục tiêu:** Có điểm rollback đo được cho Go/No-Go.
+    **Spec:** ADR-0011, S4-02, ACC-GO-01, NFR-BCP-01
+    **Phụ thuộc:** E14-01, E12-23
+  acceptance:
+  - Sau chuỗi V* trên DB trống, script gắn tag schema-vNNN và tạo snapshot RDS RP0 (trước wave 1)
+  - Script tạo RP1 sau 最終ロード + đối soát đạt, trước スモークテスト
+  - Script khôi phục về RP0/RP1 chạy được trên staging và in thời gian
+  - 'REHEARSAL_2 và FINAL dùng cùng tag: script từ chối FINAL nếu tag khác REHEARSAL_2 (cảnh báo có thể
+    bỏ qua kèm ghi nhận rủi ro)'
+  constraint: none
+unmapped:
+- spec: Hàm DB nghiệp vụ V180–V199 (run_allocation, fn_load_scan, complete_pod, publish_route, change_lot_status,
+    resolve_business_review, create_route…)
+  reason: Do epic feature (F002–F009) viết; E14 chỉ giữ quy ước dải và thứ tự (E14-29)
+- spec: GAP-003 phía code API
+  reason: Xử lý ở E12-03 (withPermission, bỏ nhánh admin); phía DB ở E14-27
+- spec: GAP-018 upload S3 thật
+  reason: Xử lý ở E12-14 (FileStore); E14 lo bảng
+- spec: GAP-025, GAP-043 phần UI/API
+  reason: Luồng xác nhận 賞味期限 (SCR022) và API tìm kiếm truy xuất thuộc epic F004 và F009; E14 làm schema
+- spec: GAP-026, GAP-014, GAP-023, GAP-028, GAP-037, GAP-051 mức "chấp nhận được"
+  reason: Vẫn có issue (E14-08, 24/25, 13/46, 55) hoặc giao epic feature; không bị bỏ

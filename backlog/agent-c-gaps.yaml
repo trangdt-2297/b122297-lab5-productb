@@ -1,0 +1,127 @@
+gaps:
+- spec: F007 A17 / A18
+  gap: Kết quả A17 (duyệt điều chỉnh nhật ký) không nêu việc làm mới driver_daily_totals hay xếp A18 chạy lại, dù
+    A18 liệt kê A17 là trigger.
+  evidence: 'Tech-spec F007 Action Index: A17 Result; A18 trigger; ADR-0008 mô tả A18 đọc v_driver_work_segments.'
+  handling: fix-design
+  proposal: 'Thêm vào Result của A17: trong cùng transaction làm mới tổng ngày của tài xế/ngày bị ảnh hưởng và đặt
+    cờ để A18 chạy lại; issue E07 wl_decide/act_job đã làm theo hướng này.'
+- spec: F007 driver_daily_totals / A5 / A12
+  gap: Chiến lược làm mới driver_daily_totals chưa chốt; nếu cũ thì cổng publish SQL có thể bỏ sót vi phạm.
+  evidence: Tech-spec F007 mục dữ liệu tổng; BL144, ADR-0008 (cổng phải dùng cùng timeline với TS).
+  handling: assumption
+  proposal: 'Giả định: bảng không là nguồn duy nhất cho cổng; check_driver_hours_hard tính lại từ route_stops/driver_work_logs
+    bên trong khóa DRIVER, bảng chỉ phục vụ tóm tắt và 960h (BL143). [INFERRED]'
+- spec: F007 A5, A11, A12, A15, A16
+  gap: Thiếu dòng thứ tự khóa theo ADR-0003 §2.7 (A12 khóa tuyến của hai tài xế).
+  evidence: ADR-0003 yêu cầu mỗi RPC ghi nêu thứ tự khóa; Action Index F007 chỉ có dòng này cho vài action.
+  handling: fix-design
+  proposal: 'Bổ sung: advisory 1002 DRIVER theo driver_id tăng dần (A12 khóa hai id đã sắp), rồi routes, shipments.
+    Ghi vào tech-spec F007 trước khi cài RPC.'
+- spec: F007 BL135–BL142
+  gap: Danh sách mã finding chưa liệt kê đủ cho giới hạn năm và các mức gần ngưỡng (DUTY_YEAR_OVER_3300H, *_NEAR_LIMIT).
+  evidence: Tech-spec F007 bảng mã finding; BL142 chỉ nêu ngưỡng.
+  handling: assumption
+  proposal: Dùng tên theo mẫu mã hiện có và đánh dấu [INFERRED] trong issue ts_year/sql_year; DESIGN xác nhận trước
+    khi đóng bộ test chung.
+- spec: F007 input_hash (ADR-0008)
+  gap: Chưa định nghĩa chuẩn hóa dữ liệu vào để tính input_hash; TS và SQL phải ra cùng giá trị.
+  evidence: ADR-0008 mô tả route_versions.input_hash nhưng không nêu thứ tự trường, định dạng thời gian, số.
+  handling: fix-design
+  proposal: 'Chốt trong issue input_hash: JSON chuẩn hóa (khóa sắp tăng, thời gian ISO JST, số nguyên phút), SHA-256;
+    thêm vào bộ fixture parity.'
+- spec: F007 timeline kế hoạch
+  gap: Định nghĩa 始業/終業 của timeline kế hoạch chưa nêu rõ (bắt đầu = LOAD đầu hay xuất kho; kết thúc = hoạt động
+    cuối).
+  evidence: BL144 liệt kê nguồn timeline nhưng không định nghĩa biên.
+  handling: clarify-issue
+  proposal: Tạo câu hỏi cho BrSE/Khách hàng A; tạm dùng LOAD đầu tiên đến kết thúc hoạt động cuối [INFERRED].
+- spec: F007 A2
+  gap: Thứ tự ưu tiên khi nhiều reason code cùng áp dụng cho một lần kiểm chưa được nêu.
+  evidence: Tech-spec F007 A2 liệt kê mã lý do nhưng không có quy tắc chọn.
+  handling: assumption
+  proposal: Hiển thị mọi finding sắp theo mức độ (VIOLATION trước WARNING) rồi theo thứ tự BL; lý do đầu tiên của
+    cổng là finding VIOLATION đầu tiên.
+- spec: F007 ROUTE_EMPTY
+  gap: Mã lỗi ROUTE_EMPTY có trong bảng lỗi nhưng không gắn với action nào.
+  evidence: Tech-spec F007 bảng mã lỗi.
+  handling: assumption
+  proposal: Gắn vào A5 (tạo) và A11 (publish) khi tuyến không có điểm dừng; ghi trong issue errmap.
+- spec: F007 Action Index
+  gap: Các endpoint con GET/POST /api/drivers/{code}/work-logs và /work-log-adjustments không có trong Action Index.
+  evidence: Tech-spec F007 mô tả A13–A17 nhưng đường dẫn chỉ xuất hiện ở phần ghi chú.
+  handling: fix-design
+  proposal: Bổ sung hàng vào Action Index; các issue wl_* E07 đã dùng đường dẫn này.
+- spec: F007 A12
+  gap: 'Chặng từ điểm bàn giao không có GPS: cách tính thời gian di chuyển chưa nêu.'
+  evidence: A12 (đổi tài xế) và INT-001; không có quy tắc khi tọa độ rỗng.
+  handling: clarify-issue
+  proposal: Hỏi BrSE; tạm dùng bản đồ theo mã địa điểm, lỗi MAP_UNAVAILABLE nếu thiếu tọa độ.
+- spec: F007 Q13 / Q14
+  gap: Q13 (trần phút bản đồ) và Q14 (cách diễn giải điều khoản luật cần BrSE/pháp lý) còn mở.
+  evidence: Tech-spec F007 mục Open Questions; issue law (OPS-LAW-01).
+  handling: leave-open
+  proposal: Giữ giá trị mặc định đã chọn (lỗi khi >1440 phút) và gắn issue clarify; không chặn phần cài còn lại.
+- spec: F008 commit_logger_import (A8)
+  gap: RPC được mô tả là đọc file từ S3 và phân tích lại tối đa 200.000 dòng; PL/pgSQL không đọc S3 được.
+  evidence: Tech-spec F008 A8 mô tả; ADR-0003 (RPC thuần DB).
+  handling: clarify-issue
+  proposal: 'Đề xuất: service đã parse ở A7 ghi dòng vào bảng staging theo batch_id, RPC chỉ đọc staging và ghi
+    atomic readings + alarm + quarantine. Issue imp_commit đã viết theo hướng này; DESIGN xác nhận.'
+- spec: F008 FT08-06 (sổ vệ sinh/khách thăm)
+  gap: Là P0 nhưng chỉ có endpoint đóng (A17); không có endpoint tạo bản ghi.
+  evidence: Feature-list FT08-06; Action Index F008 không có hàng tạo.
+  handling: fix-design
+  proposal: Thêm action tạo/xem bản ghi HACCP; issue haccp_rec đánh dấu [INFERRED] đến khi DESIGN bổ sung vào spec.
+- spec: F008 SCR038
+  gap: Màn hình SCR038 không có file spec/phần tử riêng.
+  evidence: screen-list có SCR038; thư mục screens của F008 không có tài liệu tương ứng.
+  handling: clarify-issue
+  proposal: Issue u38 đánh dấu [INFERRED]; DESIGN bổ sung bố cục và thông điệp trước khi FE nhận.
+- spec: F008 raise_deviation (ZONE_MISMATCH)
+  gap: Việc raise_deviation chạy trong transaction riêng trước khi F002 trả 422 chưa rõ ngữ nghĩa (autonomous transaction
+    không có sẵn trong PostgreSQL).
+  evidence: Tech-spec F008 mô tả ZONE_MISMATCH; BL của F002 trả 422.
+  handling: clarify-issue
+  proposal: 'Đề xuất: F002 trả 422 và gọi raise_deviation qua kết nối riêng (service) sau khi rollback; đồng bộ
+    với E02.'
+- spec: F008 Q16 / QN-F008-01
+  gap: Q16 (mức nghiêm trọng của lệch) và QN-F008-01 (profile CSV của logger) còn mở.
+  evidence: Tech-spec F008 Open Questions.
+  handling: leave-open
+  proposal: Dùng bảng mức mặc định và parser cấu hình theo profile; xác nhận khi có file mẫu thật.
+- spec: F008 BL189 / alarm_sla_minutes
+  gap: Quan hệ giữa hằng 15 phút trong BL189 và cấu hình alarm_sla_minutes chưa rõ.
+  evidence: BL189 ghi 15 phút; bảng cấu hình có alarm_sla_minutes.
+  handling: assumption
+  proposal: Giá trị 15 là mặc định của cấu hình alarm_sla_minutes, không hard-code; thuộc nhãn temp-zones.
+- spec: F008 BL186
+  gap: BL186 (job purge reading quá hạn) thuộc dữ liệu lưu trữ của F012, không có action trong F008.
+  evidence: BL186 trong functional-spec F008; không có A* tương ứng.
+  handling: assumption
+  proposal: Chuyển sang unmapped của E08; E12 cài job purge.
+- spec: F009 SCR040
+  gap: Màn hồ sơ thu hồi SCR040 không có file spec/wireframe riêng.
+  evidence: screen-list có SCR040; chỉ có A6–A12 trong tech-spec F009.
+  handling: clarify-issue
+  proposal: Issue u40 đánh dấu [INFERRED]; DESIGN cần cấp bố cục, thông điệp MSG-040-*.
+- spec: F009 recall_case_lots
+  gap: Mô hình bảng recall_case_lots khác data-dictionary (dòng lô × nơi so với lô × khách).
+  evidence: Ghi chú trong tech-spec F009 yêu cầu S3 chọn một mô hình.
+  handling: fix-design
+  proposal: Chọn mô hình dòng lô × nơi (WAREHOUSE/CUSTOMER) như tech-spec; cập nhật data-dictionary; E14 cài theo.
+- spec: F009 A4 / ALG-002
+  gap: Truy vết nhiệt độ cần lot_events loại MOVED nhưng chưa chắc F003 ghi sự kiện này.
+  evidence: 'Tech-spec F009 Unresolved #1; F003 chưa liệt kê MOVED.'
+  handling: clarify-issue
+  proposal: Thêm MOVED vào F003/E03; nếu không kịp thì dùng vị trí nhập + hiện tại (đã nêu trong issue s_temp).
+- spec: F009 Q12
+  gap: Công thức đối soát số lượng thu hồi mới là giả định (Q12-ASSUMPTION-1), chờ Khách hàng A.
+  evidence: Tech-spec F009 ALG-003 và Q12.
+  handling: assumption
+  proposal: Lưu formula_version trên hồ sơ để tính lại; issue rc_recon tách hàm thuần.
+- spec: F009 customers.legacy_codes
+  gap: Chưa rõ vị trí lưu ánh xạ mã khách cũ dùng cho BRK-07.
+  evidence: 'Tech-spec F009 Unresolved #2.'
+  handling: clarify-issue
+  proposal: Đề xuất cột customers.legacy_codes (mảng) thuộc E14; hỏi E13 về nguồn dữ liệu.

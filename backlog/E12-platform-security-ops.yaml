@@ -1,0 +1,942 @@
+epic:
+  id: E12
+  title: 'F012 Nền tảng: OIDC/MFA, RBAC + RLS, event log, mã hóa, observability, lưu trữ, FE nền và hạ
+    tầng AWS'
+  spec_refs:
+  - F012
+  - FT12-01
+  - FT12-02
+  - FT12-03
+  - FT12-04
+  - FT12-05
+  - FT12-06
+  - ADR-0001
+  - ADR-0002
+  - ADR-0004
+  - ADR-0009
+  release: R1.0
+  summary: 'Phần nền dùng chung cho mọi feature: phiên và MFA, RBAC hai lớp (API + RLS theo biến phiên),
+    maker-checker, audit log append-only, idempotency, FileStore S3, secret, log/alarm, lưu trữ và legal
+    hold, nền FE tiếng Nhật/quét mã/WCAG, cộng Terraform AWS Tokyo, CI/CD và môi trường. Chưa detail design:
+    chia từ ADR và permissions-matrix.'
+issues:
+- key: E12-01
+  parent: null
+  title: '[F012] Phiên server-side sau OIDC và phiên ngắn thiết bị dùng chung'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-01
+  - PERM001
+  - ADR-0004
+  - IF-IDP-01
+  - NFR-SEC-01
+  - PERM002
+  - SCR001
+  depends_on:
+  - E14-04
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Sau khi IdP xác thực, hệ thống giữ phiên server-side an toàn, role được đọc lại mỗi request.
+    **Spec:** FT12-01, PERM001, ADR-0004, IF-IDP-01, NFR-SEC-01
+    **Ghi chú kỹ thuật:** Bảng/Store phiên: chọn bảng PostgreSQL (không thêm Redis, ADR/architecture). Chưa có trong data-dictionary: bảng `sessions` là đề xuất [INFERRED], xem gaps.
+    **Phụ thuộc:** E14-04
+    **Gộp thêm (E12-01):** Trên 5 máy dùng chung, phiên tự khóa sau thời gian không thao tác và mỗi người dùng tài khoản riêng.  Cách nhận biết "thiết bị dùng chung" (devices.device_type SHARED_TERMINAL chưa có chủ, OP-07) là điểm hở: xem gaps.
+  acceptance:
+  - Cookie HttpOnly; Secure; SameSite=Lax; bản ghi phiên lưu server, không lưu token trong cookie
+  - Phiên hết hạn theo token IdP, không tự gia hạn vô hạn; hết hạn thì request kế tiếp trả 401
+  - Đổi role của user có hiệu lực ở request kế tiếp (không cache role quá một request)
+  - Đăng xuất hủy phiên server; dùng lại cookie cũ trả 401
+  - Phiên PC 8 giờ là giá trị cấu hình [INFERRED, Q19], đổi được không cần deploy
+  - Phiên gắn cờ thiết bị dùng chung tự khóa sau 10 phút không thao tác (tham số [INFERRED]); thao tác
+    sau khóa bị chuyển về đăng nhập
+  - 'Khóa phía server: request sau thời gian idle bị 401 dù UI chưa kịp khóa'
+  - 'Hết ca [INFERRED]: có cơ chế hết phiên theo giờ cấu hình; xác định ca ở gaps ; Không có tài khoản
+    dùng chung: đăng nhập dùng IdP, không có user kiểu "kho-01" ; UI hiện màn khóa và đếm lùi cảnh báo
+    trước 60 giây'
+  constraint: none
+- key: E12-02
+  parent: null
+  title: '[F012] Kiểm MFA theo claim amr/acr, chế độ chỉ đọc khi thiếu MFA (MFA_REQUIRED)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-01
+  - PERM001
+  - ADR-0004
+  - NFR-SEC-01
+  depends_on:
+  - E12-03
+  - E11-06
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** User giữ role master_admin, approver hoặc it_admin mà phiên không có MFA chỉ được đọc.
+    **Spec:** FT12-01, PERM001, ADR-0004, NFR-SEC-01
+    **Ghi chú kỹ thuật:** Claim thực tế IdP chờ Q19; làm lớp `MfaPolicy` có hai chiến lược.
+    **Phụ thuộc:** E12-03, E11-06
+  acceptance:
+  - 'Phiên có amr/acr đạt: thao tác đặc quyền chạy bình thường'
+  - 'Phiên thiếu MFA: duyệt rule, ghi master, cấp role, ký migration đều trả 403 MFA_REQUIRED; thao tác
+    đọc vẫn chạy'
+  - 'Cách kiểm cấu hình được: theo claim amr/acr hoặc theo nhóm IdP (phương án B của ADR-0004) mà không
+    đổi code gọi'
+  - Có test cho mỗi thao tác đặc quyền trong bảng PERM014/017/047/110/113/122
+  constraint: none
+- key: E12-03
+  parent: null
+  title: '[F012] Catalog quyền, withPermission và xử lý 401/403'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-01
+  - PERM001
+  - PERM131
+  - GAP-003
+  - ADR-0004
+  - NFR-SEC-02
+  - SCR001
+  - NFR-AUD-01
+  depends_on:
+  - E14-04
+  - E12-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mỗi route khai báo hành động cần quyền, ma trận role nằm một chỗ và khớp permissions-matrix.
+    **Spec:** FT12-01, PERM001, PERM131, GAP-003, ADR-0004, NFR-SEC-02
+    **Ghi chú kỹ thuật:** Blocker GAP-003 được xử lý ở đây (phía API); phía DB xem E14-27.
+    **Phụ thuộc:** E14-04, E12-10
+    **Gộp thêm (E12-03):** Quy tắc truy cập trái quyền chung cho mọi màn hình.  Nguồn: system/permissions.md mục "Truy cập trái quyền".
+  acceptance:
+  - Catalog khai báo mọi PERM R1.0 và role được phép (W/A/R, điều kiện *) dưới dạng dữ liệu một nguồn
+  - withPermission(action) kiểm role người dùng, role nhiều/người, trả 403 FORBIDDEN đúng mã; không còn
+    nhánh role === admin luôn true (GAP-003)
+  - 'Test snapshot: dựng ma trận role × PERM từ catalog và so với generated/permissions-matrix.md, lệch
+    thì fail'
+  - it_admin bị chặn ghi bảng nghiệp vụ ở tầng API (PERM131), có test
+  - Menu điều hướng lấy từ catalog (ẩn mục không có quyền), nhưng server vẫn kiểm lại
+  - '401: chuyển về đăng nhập IdP rồi quay lại URL ban đầu'
+  - '403: hiện trang 「この画面を表示する権限がありません」 tại đúng URL, không redirect sang màn khác'
+  - Mỗi 403 ghi audit_log category AUTH action ACCESS_DENIED (user, URL, role) ; Gọi thẳng API không quyền
+    trả 403 FORBIDDEN dạng JSON chuẩn
+  constraint: none
+- key: E12-04
+  parent: null
+  title: '[F012] Spike RDS Proxy và tầng db pg với SET LOCAL'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0004
+  - ADR-0002
+  - NFR-PERF-01
+  - NFR-SEC-02
+  - ADR-0003
+  - PERM130
+  depends_on:
+  - E12-23
+  - E12-24
+  - E14-02
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Có số đo thật quyết định dùng RDS Proxy hay pool phía app trước khi viết tầng db.
+    **Spec:** ADR-0004, ADR-0002, NFR-PERF-01, NFR-SEC-02
+    **Ghi chú kỹ thuật:** Chỉ dùng pg_advisory_xact_lock, cấm SET thường, prepared statement có tên, advisory lock session.
+    **Phụ thuộc:** E12-23, E12-24, E14-02
+    **Gộp thêm (E12-04):** Mọi truy vấn chạy với DB role app_rw (không BYPASSRLS) trong transaction có biến phiên.  Giữ nguyên DB function prototype (ADR-0003). Việc đổi từng service sang tầng mới thuộc epic từng feature, xem gaps.
+  acceptance:
+  - 'Mỗi request BEGIN; SET LOCAL app.*; …; COMMIT với 80 user giả lập: DatabaseConnectionsCurrentlySessionPinned
+    ≈ 0'
+  - Request B đọc current_setting('app.user_id', true) sau request A trả rỗng (không rò)
+  - p95 đọc ≤2 giây và ghi ≤3 giây trong thử nghiệm
+  - 'Kết luận ghi vào ADR-0004 (giữ RDS Proxy hay phương án B: set_config trong hàm/pool app)'
+  - Hàm db()/run()/rpc() mới dùng pg; mỗi request bọc transaction và SET LOCAL app.user_id, app.roles,
+    app.driver_code
+  - 'Thiếu biến phiên: truy vấn trả rỗng/lỗi (fail-closed), có test'
+  - Không còn import supabase-js trong module platform; kết nối qua RDS Proxy hoặc pool theo kết quả spike
+  - Job worker dùng cùng tầng với role riêng và set app.user_id hệ thống rõ ràng ; Đo được độ trễ thêm
+    của SET LOCAL ≤5 ms trung bình [INFERRED]
+  constraint: none
+- key: E12-05
+  parent: null
+  title: '[F012] Khung src/modules/* và lint ranh giới module trong CI'
+  layer: infra
+  role: BE
+  labels:
+  - layer:infra
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0001
+  - NFR-OPS-01
+  - F012
+  depends_on: []
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Cấu trúc thư mục theo domain và kiểm ranh giới tự động.
+    **Spec:** ADR-0001, NFR-OPS-01, F012
+    **Ghi chú kỹ thuật:** Ghi chú: ADR-0001 T1 (chuyển code prototype vào module) do từng epic feature làm; xem gaps.
+    **Phụ thuộc:** không có
+  acceptance:
+  - Thư mục src/modules/<domain>/{domain,server,contracts,ui} tạo cho 12 module theo ADR-0001
+  - Lint (dependency-cruiser hoặc eslint-plugin-boundaries) fail CI khi import vào file nội bộ của module
+    khác
+  - Chỉ index.ts công khai được import chéo; có test thử một import sai bị bắt
+  - Hướng dẫn chuyển code từ LAB-2 vào module nằm trong docs cho các epic feature
+  constraint: none
+- key: E12-06
+  parent: E12-07
+  title: '[F012] Role đặc quyền qua maker-checker và kiểm thử DB'
+  layer: mixed
+  role: QA
+  labels:
+  - layer:mixed
+  - role:qa
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - PERM132
+  - FT12-01
+  - NFR-SEC-02
+  - ADR-0004
+  - PERM110
+  - SCR045
+  - table:approvals
+  depends_on:
+  - E14-04
+  - E12-07
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Chứng minh người duyệt khác người lập kể cả khi user giữ cả hai role và khi gọi thẳng DB function.
+    **Spec:** PERM132, FT12-01, NFR-SEC-02, ADR-0004
+    **Ghi chú kỹ thuật:** Bộ test dạng bảng tham số hóa; mỗi feature thêm một dòng khi thêm target_type.
+    **Phụ thuộc:** E14-04, E12-07
+    **Gộp thêm (E12-06):** Role đặc quyền chỉ có hiệu lực sau khi approver khác người lập duyệt.  Danh sách role "đặc quyền" gồm auditor là [INFERRED] từ bảng PERM110 (ghi approver, master_admin, it_admin, auditor). Loại target_type USER_ROLE chưa có trong F001: xem gaps.
+  acceptance:
+  - Người lập tự duyệt qua API trả lỗi; gọi thẳng decide_approval bằng SQL cũng lỗi (CHECK decided_by
+    <> requested_by)
+  - User giữ role maker và checker vẫn không duyệt được việc của chính mình
+  - excluded_approver_ids (người cách ly, người sửa cuối) bị chặn duyệt
+  - Chạy cho mỗi target_type có trong approvals (RULE_VERSION, AGREEMENT_VERSION, MASTER_CHANGE, LOT_CORRECTION,
+    LOT_STATUS_CHANGE, DELIVERY_REVERSAL, USER_ROLE, PURGE, LEGAL_HOLD, MIGRATION_SIGNOFF)
+  - Yêu cầu cấp role đặc quyền tạo approvals target_type USER_ROLE trạng thái PENDING; role chưa hiệu
+    lực cho đến khi APPROVED
+  - Approver không duyệt được yêu cầu của chính mình; it_admin không tự cấp cho mình
+  - Duyệt xong user_roles.approval_id được gán (NN với 3 role đặc quyền)
+  - Từ chối/hủy yêu cầu không để lại role
+  constraint: none
+- key: E12-07
+  parent: null
+  title: '[F012] Quản lý user và cấp/thu hồi role thường'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-01
+  - SCR045
+  - PERM110
+  - NFR-SEC-02
+  - table:users
+  - table:user_roles
+  depends_on:
+  - E12-03
+  - E14-04
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** it_admin quản lý user và role; role đặc quyền\
+    \ cần approver duyệt.\n**Spec:** FT12-01, SCR045, PERM110, NFR-SEC-02\n**Ghi chú kỹ thuật:** Issue\
+    \ cha, không tự chấm; điểm tổng = các sub-issue.\n**Phụ thuộc:** E12-03, E14-04\n**Gộp thêm (E12-07):**\
+    \ it_admin gán/thu hồi role thường (warehouse_operator, warehouse_lead, dispatcher, driver, qa, sales_ops,\
+    \ manager) và tạm ngưng user.  \n"
+  acceptance:
+  - Các sub-issue E12-07..E12-08 hoàn tất
+  - it_admin không tự cấp được role đặc quyền cho chính mình
+  - Mọi cấp/thu hồi role có audit_log ROLE_GRANT/ROLE_REVOKE
+  - Gán role thường ghi user_roles với granted_by ≠ user_id; UK (user_id, role) khi chưa thu hồi
+  - Thu hồi ghi revoked_by, revoked_at, không xóa dòng
+  - Đổi status ACTIVE/SUSPENDED/RETIRED có lý do; user RETIRED không đăng nhập được
+  - Thao tác ghi audit_log; it_admin vẫn bị chặn ghi bảng nghiệp vụ
+  constraint: none
+- key: E12-08
+  parent: E12-07
+  title: '[F012] Dựng màn SCR045 (danh sách user, gán role, yêu cầu chờ duyệt)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR045
+  - PERM110
+  - FT12-01
+  depends_on:
+  - E12-07
+  - E12-06
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** it_admin thao tác user/role, approver thấy yêu cầu chờ duyệt.
+    **Spec:** SCR045, PERM110, FT12-01
+    **Phụ thuộc:** E12-07, E12-06, E12-20
+  acceptance:
+  - Danh sách user lọc theo status và role, hiển thị role hiện tại và yêu cầu đang chờ
+  - Form gán/thu hồi role; role đặc quyền hiện nhãn "cần duyệt" và gửi yêu cầu thay vì gán ngay
+  - approver thấy hàng đợi USER_ROLE và duyệt/từ chối kèm bình luận bắt buộc khi từ chối
+  - UI tiếng Nhật, đạt axe không lỗi nghiêm trọng
+  constraint: none
+- key: E12-09
+  parent: null
+  title: '[F012] Correlation_id, log JSON có cấu trúc và bộ lọc log'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0001
+  - NFR-OPS-01
+  - FT12-04
+  - FT12-02
+  - PERM133
+  - NFR-SEC-03
+  - FT12-03
+  - DR-PRIV-01
+  depends_on: []
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Mọi request có correlation_id và truy được\
+    \ xuyên suốt.\n**Spec:** ADR-0001, NFR-OPS-01, FT12-04, FT12-02\n**Phụ thuộc:** không có\n**Gộp thêm\
+    \ (E12-09):** Bảo đảm dữ liệu nhạy cảm không vào log.  \n**Gộp thêm (E12-09):** Log thống nhất để\
+    \ alarm và runbook dựa vào.  \n"
+  acceptance:
+  - Nhận header correlation_id hợp lệ hoặc sinh UUID mới; trả lại trong header response
+  - correlation_id có trong mỗi dòng log, mỗi dòng audit_log và mỗi integration_jobs
+  - Tìm một thao tác bằng correlation_id thấy cả log lẫn audit_log (kiểm trên staging)
+  - Bộ lọc loại các khóa nhạy (authorization, cookie, token, signature, photo, phone) trong log và audit
+    before/after
+  - 'Không thu SĐT cá nhân người nhận, không lưu địa chỉ tài xế: schema và payload không có trường này'
+  - 'Test: tạo request có token/chữ ký rồi quét log và audit_log, không tìm thấy'
+  - URL file trong response là presigned hết hạn ngắn
+  - Log JSON có level, time ISO 8601, correlation_id, user_id, route, duration_ms, error_code ; Mã lỗi
+    RAISE EXCEPTION của DB function được map sang mã HTTP + thông điệp JA trong một bảng (kế thừa rpc-error-map)
+    ; Log lỗi không có stack chứa dữ liệu nhạy cảm; xác nhận bằng E12-09
+  constraint: none
+- key: E12-10
+  parent: null
+  title: '[F012] Ghi audit_log và kiểm thử quyền hàm SECURITY DEFINER'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-02
+  - NFR-AUD-01
+  - ADR-0009
+  - table:audit_log
+  - PERM133
+  - ADR-0004
+  - NFR-SEC-02
+  - PERM130
+  - PERM131
+  depends_on:
+  - E14-05
+  - E12-09
+  - E14-27
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Một hàm duy nhất ghi audit_log dùng cho DB function và middleware; before/after đã làm sạch.
+    **Spec:** FT12-02, NFR-AUD-01, ADR-0009, table:audit_log, PERM133
+    **Ghi chú kỹ thuật:** Chuỗi hash là [INFERRED] trong data-dictionary; chuỗi toàn cục nối tiếp gây khóa tranh chấp khi ghi song song và xung đột với partition theo tháng: xem gaps.
+    **Phụ thuộc:** E14-05, E12-09, E14-27
+    **Gộp thêm (E12-10):** Các hàm chạy với quyền owner không lộ dữ liệu ngoài phạm vi người gọi.  Hàm do epic từng feature viết; issue này là bộ kiểm và danh mục chung.
+  acceptance:
+  - Hàm app.write_audit(category, action, entity, before, after) dùng được trong DB function và từ TS,
+    tự lấy actor_roles và correlation_id từ biến phiên
+  - Các category AUTH/MASTER/STATE/APPROVAL/EXPORT/ADMIN/INTEGRATION được dùng đúng; LOGIN, LOGIN_FAILED,
+    LOGOUT, ACCESS_DENIED được ghi
+  - before/after không chứa token, chữ ký, ảnh POD (test quét)
+  - row_hash = SHA-256(prev_hash ‖ nội dung) được tính; kiểm lại chuỗi phát hiện sửa/mất dòng (job kiểm)
+  - Ghi audit_log không làm p95 ghi vượt 3 giây ở 80 user (đo trong E15-09)
+  - Có danh sách mọi hàm SECURITY DEFINER; CI fail khi thêm hàm mới không có trong danh sách
+  - Mỗi hàm có SET search_path cố định và chỉ app_rw có EXECUTE; hàm private_* không cấp
+  - 'Phiên tài xế A gọi từng hàm với id tuyến/POD của tài xế B: lỗi quyền, không trả dữ liệu ; Kiểm quyền
+    dòng đầu hàm (app.user_id/app.roles) bằng test cho từng hàm'
+  constraint: none
+- key: E12-11
+  parent: null
+  title: '[F012] CloudWatch alarm và job đối soát projection'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0009
+  - NFR-AUD-01
+  - table:lot_events
+  - table:lots
+  - FR-INV-03
+  - FT12-04
+  - NFR-OPS-01
+  - NFR-AVL-01
+  - ADR-0002
+  depends_on:
+  - E11-01
+  - E12-24
+  - E12-23
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Phát hiện lệch giữa tồn hiện tại và tổng\
+    \ sự kiện trước khi người dùng thấy.\n**Spec:** ADR-0009, NFR-AUD-01, table:lot_events, table:lots,\
+    \ FR-INV-03\n**Ghi chú kỹ thuật:** Chỉ đọc + báo cáo; ADR-0009 §4 rủi ro \"projection lệch sự kiện\"\
+    .\n**Phụ thuộc:** E11-01, E12-24, E12-23\n**Gộp thêm (E12-11):** Cảnh báo sớm các sự cố hạ tầng và\
+    \ job.  \n"
+  acceptance:
+  - Job tính lại qty_on_hand và qty_allocated từng lô từ lot_events và so với lots
+  - Có lệch thì ghi báo cáo và alert; không tự sửa dữ liệu
+  - Chạy ≤15 phút trên dữ liệu 3 năm (7.200 dòng xuất/tháng) [INFERRED]
+  - Kết quả lệch% ghi lại để làm KPI chênh lệch tồn (<0,5%)
+  - 'Alarm cho: ALB 5xx/độ trễ, task CPU/bộ nhớ, task bị dừng, RDS CPU/kết nối/dung lượng/replica lag,
+    job FAILED/REJECTED, mail FAILED'
+  - Alarm gửi qua SNS tới mail vận hành; mỗi alarm có đường dẫn runbook
+  - X-Ray hoặc OpenTelemetry trace bật cho web và worker, tìm được theo correlation_id
+  - Dashboard tổng quan cho it_admin (không chứa dữ liệu cá nhân)
+  constraint: none
+- key: E12-12
+  parent: null
+  title: '[F012] Middleware Idempotency-Key và bảng idempotency_keys (PERM134)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - PERM134
+  - B4
+  - table:idempotency_keys
+  - FT12-02
+  depends_on:
+  - E14-05
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mọi API ghi nghiệp vụ có chống gửi lặp thống nhất.
+    **Spec:** PERM134, B4, table:idempotency_keys, FT12-02
+    **Ghi chú kỹ thuật:** Hàm DB có cột key riêng (receipts, pods…) vẫn đi qua middleware kiểm 400/409.
+    **Phụ thuộc:** E14-05
+  acceptance:
+  - 'Thiếu header Idempotency-Key (UUID) trên API ghi nghiệp vụ: 400'
+  - 'Cùng khóa cùng nội dung: trả response đã lưu; cùng khóa khác nội dung (request_hash): 409'
+  - Khóa chỉ hợp lệ với người gửi (actor_user_id); người khác dùng khóa đó bị từ chối
+  - Khóa hết hạn theo scope (mặc định 24 giờ, scope POD ≥8 giờ + đệm); job dọn khóa hết hạn
+  - Hai request song song cùng khóa chỉ một thực thi (IN_PROGRESS → COMPLETED)
+  constraint: none
+- key: E12-13
+  parent: null
+  title: '[F012] KMS, secret, TLS và lifecycle S3/bucket archive'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-03
+  - NFR-SEC-03
+  - ADR-0002
+  - FT12-05
+  - DR-RET-01
+  - IF-ARCH-01
+  depends_on:
+  - E12-22
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Dữ liệu mã hóa khi truyền, trong DB và file; secret không nằm trong source/image.
+    **Spec:** FT12-03, NFR-SEC-03, ADR-0002
+    **Phụ thuộc:** E12-22
+    **Gộp thêm (E12-13):** Bucket có chính sách lưu trữ đúng nhóm và archive không xóa được.  Chờ E11-08 chốt archive là S3 hay hệ thống ngoài.
+  acceptance:
+  - KMS key riêng cho RDS, S3, Secrets; RDS và S3 dùng KMS (kiểm bằng cấu hình)
+  - TLS bắt buộc ở CloudFront/ALB và RDS (rds.force_ssl); HTTP thường bị chuyển/từ chối
+  - Secrets Manager chứa thông tin DB, IdP client, SMTP, SFTP, API bản đồ; task role đọc đúng secret của
+    mình
+  - Quét image và repo không có secret (công cụ quét trong CI), pipeline fail khi phát hiện
+  - Terraform tạo bucket file, bucket archive, versioning, SSE-KMS; archive bật Object Lock
+  - Lifecycle theo nhóm dữ liệu (3 năm/1 năm) cấu hình bằng biến, không xóa object đang legal hold
+  - Thử xóa object bị Object Lock bị từ chối (kiểm trong staging)
+  - Chuyển legal hold của file_objects sang S3 object legal hold [INFERRED]
+  constraint: none
+- key: E12-14
+  parent: null
+  title: '[F012] FileStore S3: upload có SHA-256 nội dung, kiểm loại file, presigned GET ngắn hạn'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-03
+  - ADR-0002
+  - ADR-0010
+  - table:file_objects
+  - NFR-SEC-03
+  - DR-POD-01
+  depends_on:
+  - E14-06
+  - E12-13
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Một interface FileStore cho mọi file (ảnh nhập, POD, CSV, gói export) thay mock-hash.
+    **Spec:** FT12-03, ADR-0002, ADR-0010, table:file_objects, NFR-SEC-03, DR-POD-01
+    **Ghi chú kỹ thuật:** F002 A2 (POST /api/files) và F006/F008 dùng interface này.
+    **Phụ thuộc:** E14-06, E12-13
+  acceptance:
+  - 'Interface FileStore có implementation S3: put, get qua presigned URL hết hạn ngắn, tính SHA-256 trên
+    nội dung ở server'
+  - Ghi file_objects (sha256, size, mime_type, purpose, version_no, supersedes_id); không UPDATE/DELETE
+  - Kiểm magic bytes khớp mime; ảnh >10 MB bị từ chối; mime lạ bị từ chối
+  - Domain code không gọi SDK AWS trực tiếp; test dùng implementation giả cùng interface
+  - Bỏ mock-hash.ts và không còn hash tính từ tên file + thời điểm (GAP-018)
+  constraint: none
+- key: E12-15
+  parent: null
+  title: '[F012] Đo availability 99,5% và khung runbook'
+  layer: mixed
+  role: INFRA
+  labels:
+  - layer:mixed
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-04
+  - NFR-AVL-01
+  - NFR-OPS-01
+  - S5-01
+  depends_on:
+  - E12-11
+  - E12-25
+  - E12-09
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Có số đo availability hằng tháng chỉ tính\
+    \ trong khung dịch vụ.\n**Spec:** FT12-04, NFR-AVL-01, NFR-OPS-01\n**Phụ thuộc:** E12-11, E12-25,\
+    \ E12-09\n**Gộp thêm (E12-15):** Người trực xử lý được sự cố thường gặp mà không phải hỏi dev.  \n"
+  acceptance:
+  - Synthetic check gọi endpoint health và một luồng đăng nhập-đọc mỗi phút trong khung 05:00–23:00 JST
+  - Metric availability tính theo tháng loại trừ ngoài khung; dashboard hiển thị so ngưỡng 99,5%
+  - Alarm khi availability tháng dự báo dưới ngưỡng
+  - Deploy rolling được lên lịch ngoài khung (kiểm cấu hình pipeline)
+  - 'Mỗi alarm của E12-11 có một mục runbook: triệu chứng, kiểm tra, xử lý, khi nào leo thang'
+  - Danh mục mã lỗi API/DB (từ bảng map) có cột "hành động vận hành" cho nhóm lỗi hệ thống
+  - Một người ngoài đội dev làm thử theo 3 runbook ngẫu nhiên và xử lý được
+  constraint: none
+- key: E12-16
+  parent: null
+  title: '[F012] Nhóm lưu trữ, purge có duyệt và API legal hold'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-05
+  - DR-RET-01
+  - PERM113
+  - ADR-0009
+  - table:approvals
+  - table:legal_holds
+  - NFR-SEC-02
+  depends_on:
+  - E14-05
+  - E12-10
+  - E12-06
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mỗi bảng/nhóm file có nhóm lưu trữ và quá hạn thì chỉ xóa qua yêu cầu có duyệt, tôn trọng legal hold.
+    **Spec:** FT12-05, DR-RET-01, PERM113, ADR-0009, table:approvals
+    **Ghi chú kỹ thuật:** ADR-0009 §2.5 ghi thiết kế chi tiết purge ở R1.1 vì lúc go-live chưa có dữ liệu quá hạn; FT12-05 lại là P0 R1.0: xem gaps.
+    **Phụ thuộc:** E14-05, E12-10, E12-06
+    **Gộp thêm (E12-16):** it_admin hoặc approver đặt hold; gỡ hold cần approver khác người đặt.  Ngữ nghĩa scope jsonb cho từng scope_type chưa được định nghĩa: xem gaps.
+  acceptance:
+  - Bảng đăng ký ánh xạ bảng/file → RET-3Y, RET-1Y, RET-3Y-REV, RET-MST, RET-AUD, RET-TECH theo data-dictionary
+  - it_admin lập yêu cầu purge, approver ≠ người lập duyệt (approvals PURGE); không có purge nếu chưa
+    APPROVED
+  - Purge bỏ qua mọi bản ghi thuộc legal hold ACTIVE, ghi manifest những gì đã xóa vào audit
+  - 'Chạy thử trên dữ liệu giả quá hạn: xóa đúng tập, không xóa bản ghi có hold, bảng sự kiện chỉ xóa
+    qua job (ngoại lệ có chủ đích của append-only)'
+  - Đặt hold (it_admin hoặc approver) không cần duyệt, tạo legal_holds ACTIVE với scope_type và scope
+  - Gỡ hold tạo approvals LEGAL_HOLD; chỉ approver ≠ người đặt duyệt (release_approval_id)
+  - auditor chỉ xem, đặt/gỡ trả 403
+  - Hold ACTIVE chặn purge của đối tượng trong phạm vi và đặt cờ file_objects.legal_hold với file liên
+    quan ; Xác định "đối tượng thuộc phạm vi hold" bằng hàm tập trung có test cho 6 scope_type
+  constraint: none
+- key: E12-17
+  parent: null
+  title: '[F012] Dựng màn SCR048 lưu trữ và legal hold'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR048
+  - PERM113
+  - FT12-05
+  depends_on:
+  - E12-16
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Người dùng đặt/gỡ hold và xử lý yêu cầu purge trên một màn.
+    **Spec:** SCR048, PERM113, FT12-05
+    **Phụ thuộc:** E12-16, E12-20
+  acceptance:
+  - Danh sách hold ACTIVE/RELEASED với phạm vi, lý do, người đặt (JST)
+  - Form đặt hold; gỡ hold gửi yêu cầu duyệt; approver thấy hàng đợi duyệt gỡ hold và duyệt purge
+  - auditor thấy chế độ chỉ đọc, không có nút thao tác
+  - Đạt axe không lỗi nghiêm trọng
+  constraint: none
+- key: E12-18
+  parent: null
+  title: '[F012] i18n tiếng Nhật và tiện ích JST/ISO 8601'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-06
+  - NFR-LOC-01
+  - S3-05
+  depends_on: []
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** UI chỉ tiếng Nhật, mọi chuỗi qua catalog.\n\
+    **Spec:** FT12-06, NFR-LOC-01, S3-05\n**Phụ thuộc:** không có\n**Gộp thêm (E12-18):** Thời gian lưu\
+    \ UTC, trả ISO 8601 có offset, hiển thị JST thống nhất.  \n"
+  acceptance:
+  - Catalog ja chứa nhãn, thông điệp lỗi (theo mã lỗi ổn định), tiêu đề màn
+  - Lint/test fail khi thấy chuỗi hiển thị cứng ngoài catalog trong component
+  - API lỗi trả mã, UI render thông điệp JA từ catalog; mã lỗi thiếu thông điệp làm test fail
+  - Không có thuật ngữ tiếng Anh hiển thị cho người dùng cuối ngoài danh sách cho phép (SKU, CSV…)
+  - API serialize timestamptz thành ISO 8601 có offset; ngày nghiệp vụ (hạn, ngày giao) là date theo JST
+  - Hàm format dùng chung cho UI (JST) và cho export/CSV (ISO 8601)
+  - 'Test biên: 23:59 JST và 00:01 JST quanh nửa đêm UTC cho đúng ngày nghiệp vụ'
+  - Không còn new Date() thô trong component hiển thị (lint)
+  constraint: none
+- key: E12-19
+  parent: null
+  title: '[F012] Component quét mã keyboard-wedge cho handheld và chặn gửi khi offline'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E12
+  - release:R1.0
+  - constraint:offline-pod
+  - no-detail-design
+  spec_refs:
+  - FT12-06
+  - FR-OUT-04
+  - S3-05
+  - PREMISE-K4
+  - NFR-AVL-02
+  depends_on:
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Màn kho nhận mã quét như nhập bàn phím nhanh, giữ focus, và không gửi giao dịch khi mất mạng.
+    **Spec:** FT12-06, FR-OUT-04, S3-05, PREMISE-K4, NFR-AVL-02
+    **Ghi chú kỹ thuật:** Định dạng mã SKU/lô/vị trí và cấu hình prefix/suffix máy quét chưa có trong spec nền: xem gaps.
+    **Phụ thuộc:** E12-20
+  acceptance:
+  - Phân biệt quét và gõ tay bằng ngưỡng thời gian giữa các phím + ký tự kết thúc (cấu hình); test với
+    chuỗi phím mô phỏng
+  - Tự lấy lại focus sau mỗi lần quét/đóng hộp thoại; phản hồi hình/âm thanh thành công/thất bại
+  - Ô nhập tay có thể mở nhưng yêu cầu mã lý do (PERM051) do màn feature quyết, component chỉ phát sự
+    kiện nhập tay
+  - Khi mất mạng nút gửi bị khóa và hiện thông báo "オンライン時のみ"; không có hàng đợi offline cho giao dịch
+    kho
+  - Target tương tác ≥44px
+  constraint: offline-pod
+  why_separate: 'Ràng buộc "chỉ POD offline, giao dịch kho bắt buộc online" (K5, NFR-AVL-02): component
+    dùng chung của handheld phải thi hành điều này; tách để màn kho không tự làm lệch.'
+- key: E12-20
+  parent: null
+  title: '[F012] App shell responsive và nền WCAG 2.2 AA'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT12-06
+  - SCR001
+  - PERM001
+  - S3-05
+  - PREMISE-K4
+  - NFR-ACC-01
+  - NFR-LOC-01
+  depends_on:
+  - E12-03
+  - E12-18
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Khung giao diện chung cho ba loại thiết bị.\n\
+    **Spec:** FT12-06, SCR001, PERM001, S3-05, PREMISE-K4\n**Ghi chú kỹ thuật:** PWA và hàng đợi POD thuộc\
+    \ epic F006, không làm ở đây.\n**Phụ thuộc:** E12-03, E12-18\n**Gộp thêm (E12-20):** Thành phần dùng\
+    \ lại đạt AA ngay từ đầu để các màn không phải sửa muộn.  \n"
+  acceptance:
+  - Một ứng dụng Next.js có layout cho PC, handheld và driver, chọn theo thiết bị/role không cần ứng dụng
+    native
+  - 'Menu theo catalog quyền (E12-03): ẩn mục không có quyền; hiển thị tên user, role, phiên'
+  - 'SCR001: nút đăng nhập SSO, thông báo 403/ hết phiên bằng JA, màn khóa cho thiết bị dùng chung'
+  - Trang 403/404/500 có sẵn
+  - Service worker/PWA chỉ đăng ký ở route tài xế (kiểm bằng test)
+  - Token màu đạt tương phản ≥4,5:1 (chữ) và ≥3:1 (thành phần); trạng thái không chỉ dùng màu
+  - Focus ring thấy rõ; điều hướng bằng bàn phím chạy được với bảng, form, hộp thoại
+  - Target ≥24px (PC), ≥44px (handheld); nhãn và thông báo lỗi gắn với trường ; CI chạy axe trên storybook/các
+    màn mẫu, fail khi có lỗi nghiêm trọng
+  constraint: none
+- key: E12-21
+  parent: null
+  title: '[F012] Trang chủ hàng đợi việc theo role: API /api/dashboard và màn SCR002 (PERM003)'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - PERM003
+  - SCR002
+  - FT12-01
+  depends_on:
+  - E12-03
+  - E12-20
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mỗi role thấy hàng đợi việc của mình ngay sau đăng nhập.
+    **Spec:** PERM003, SCR002, FT12-01
+    **Ghi chú kỹ thuật:** Dữ liệu từ module khác lấy qua service công khai (ADR-0001). Nguồn PERM003 không có technical-spec; nội dung các khối lấy từ mô tả SCR002 trong screen-list.
+    **Phụ thuộc:** E12-03, E12-20
+  acceptance:
+  - 'API /api/dashboard trả khối việc theo role: alarm chưa review, 業務確認, việc chờ duyệt, tuyến hôm nay,
+    tab POD xung đột cho điều phối'
+  - driver không dùng SCR002 mà vào SCR031; role không có khối nào thấy trạng thái trống rõ ràng
+  - Số liệu đếm lấy bằng truy vấn đọc, mỗi khối mở sang màn xử lý tương ứng
+  - Thời gian phản hồi p95 ≤2 giây ở 80 user đồng thời [NFR-PERF-01]
+  constraint: none
+- key: E12-22
+  parent: null
+  title: '[F012] Terraform nền và mạng'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0002
+  - OPS-ENV-01
+  - FT12-03
+  - architecture:Deployment-View
+  - NFR-AVL-01
+  depends_on: []
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** IaC có state trong account khách và quy trình\
+    \ review.\n**Spec:** ADR-0002, OPS-ENV-01, FT12-03\n**Ghi chú kỹ thuật:** Giá trị ID tài khoản/region\
+    \ không ghi vào repo công khai; dùng biến.\n**Phụ thuộc:** không có\n**Gộp thêm (E12-22):** Mạng đúng\
+    \ sơ đồ triển khai to-be.  \n"
+  acceptance:
+  - State ở S3 có khóa; mỗi môi trường (dev, staging, prod) có workspace/biến riêng
+  - Truy cập của vendor qua IAM Identity Center, không có IAM user dài hạn
+  - Pipeline chạy terraform plan trên PR và yêu cầu review trước apply
+  - Tài khoản AWS (non-prod/prod) do Khách hàng A tạo; có tài liệu nêu việc cần khách làm
+  - VPC Tokyo 2 AZ; ALB ở public subnet, task ở private, RDS ở DB subnet
+  - Security group chỉ mở 443→ALB, 3000→task, 5432→RDS từ task, 22/587 ra qua NAT
+  - VPC endpoint cho S3; worker ra SFTP/SMTP qua NAT
+  - terraform apply từ trống dựng được môi trường dev không thao tác tay
+  constraint: none
+- key: E12-23
+  parent: null
+  title: '[F012] Terraform dữ liệu RDS và AWS Backup'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0002
+  - NFR-BCP-01
+  - NFR-PERF-02
+  - ADR-0004
+  - ADR-0011
+  - FT12-04
+  depends_on:
+  - E12-22
+  - E12-13
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Tầng DB đáp ứng RPO 15 phút và đọc báo cáo/truy\
+    \ xuất trên replica.\n**Spec:** ADR-0002, NFR-BCP-01, NFR-PERF-02, ADR-0004\n**Phụ thuộc:** E12-22,\
+    \ E12-13\n**Gộp thêm (E12-23):** Sao lưu đúng RPO và snapshot cutover truy được theo tag.  \n"
+  acceptance:
+  - RDS Multi-AZ mã hóa KMS, PITR bật với retention theo tham số, rds.force_ssl bật
+  - Read replica dùng cho truy xuất/báo cáo; app có chuỗi kết nối chỉ đọc riêng
+  - RDS Proxy dựng theo kết quả spike E12-04; parameter group lưu trong IaC
+  - Role DB (app_migrator, app_rw, app_fn_owner) tạo bằng migration (E14-02), không bằng Terraform
+  - Kế hoạch AWS Backup cho RDS và S3 với retention tham số; PITR kiểm tra độ trễ log ≤5 phút
+  - Alarm khi backup thất bại hoặc PITR trễ
+  - Hỗ trợ tạo snapshot có tag schema-vNNN cho RP0/RP1 (dùng bởi E14-30)
+  constraint: none
+- key: E12-24
+  parent: null
+  title: '[F012] Terraform compute ECS/ALB và EventBridge Scheduler'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - ADR-0002
+  - ADR-0001
+  - NFR-AVL-01
+  - NFR-PERF-01
+  - ADR-0010
+  - FT12-04
+  - F008-A18
+  depends_on:
+  - E12-22
+  - E12-13
+  - E11-01
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** App chạy HA ở 2 AZ và đi qua CDN/WAF.\n**Spec:**\
+    \ ADR-0002, ADR-0001, NFR-AVL-01, NFR-PERF-01\n**Phụ thuộc:** E12-22, E12-13, E11-01\n**Gộp thêm (E12-24):**\
+    \ Một nơi cấu hình lịch kích hoạt worker.  \n"
+  acceptance:
+  - 'ECS Fargate: web ≥2 task ở 2 AZ, worker 1 task, cùng image khác entrypoint'
+  - ALB health check, deploy rolling, autoscaling theo CPU/yêu cầu (tham số)
+  - CloudFront + WAF + ACM; WAF chặn tấn công phổ biến, allowlist IP nếu khách yêu cầu
+  - 'Task role tối thiểu quyền: S3 bucket, Secrets, KMS'
+  - Mỗi job nền có schedule trong Terraform với giờ JST rõ ràng (HACCP 06:00, quét SLA alarm theo chu
+    kỳ, ERP theo Q18)
+  - Schedule gọi worker qua entrypoint/API nội bộ có xác thực, job idempotent nếu chạy trùng
+  - Tắt/bật schedule theo môi trường bằng biến
+  constraint: none
+- key: E12-25
+  parent: null
+  title: '[F012] CI/CD và các môi trường dev/staging/UAT/prod'
+  layer: infra
+  role: INFRA
+  labels:
+  - layer:infra
+  - role:infra
+  - epic:E12
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - OPS-ENV-01
+  - ADR-0002
+  - ADR-0001
+  - ADR-0011
+  - NFR-AVL-01
+  - S4-02
+  depends_on:
+  - E12-24
+  - E14-02
+  - E12-22
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Pipeline đưa một image qua các môi trường với kiểm soát.
+    **Spec:** OPS-ENV-01, ADR-0002, ADR-0001, ADR-0011, NFR-AVL-01
+    **Phụ thuộc:** E12-24, E14-02, E12-22
+    **Gộp thêm (E12-25):** Các môi trường tách biệt, dựng lại được từ IaC.  OPS-ENV-01 ghi dev/test/UAT/prod còn ADR-0002 ghi dev/staging/prod: xem gaps.
+  acceptance:
+  - 'Pipeline: lint, unit, test SQL, migration round-trip (E14-02), quét image/secret/phụ thuộc, build
+    image gắn checksum'
+  - Staging deploy tự động; prod cần duyệt thủ công và chạy ngoài khung 05:00–23:00 JST
+  - Rollback về image trước bằng một thao tác, kiểm tra trên staging
+  - Mỗi release ghi checksum image và diff cấu hình
+  - Mỗi môi trường có cấu hình riêng và không chia sẻ secret/DB; UAT có định nghĩa rõ (staging hay môi
+    trường riêng)
+  - Dựng staging mới từ trống chỉ bằng terraform apply và pipeline, không thao tác tay
+  - Môi trường không-prod không chứa dữ liệu thật; chỉ dữ liệu che/giả (A21)
+  - Prototype Supabase/Vercel không được cấu hình làm UAT hay prod
+  constraint: none
+unmapped:
+- spec: PERM011, PERM013 (lập thay đổi master SKU/NCC/thiết bị, xe/tài xế)
+  reason: Thuộc F001 FT01-01/03/05/08 (không có detail design, ngoài E10–E15); cần epic F001 phủ, đã ghi
+    gaps
+- spec: PERM085 (ghi sổ HACCP vệ sinh/khách/tài xế)
+  reason: Thuộc F008 FT08-06 SCR038 (không có detail design, ngoài E10–E15); cần epic F008 phủ, đã ghi
+    gaps
+- spec: FT12-03 mã hóa hàng đợi POD IndexedDB và queue
+  reason: Thuộc F006 (ADR-0005); E12 chỉ lo mã hóa hạ tầng
+- spec: PERM022, PERM036, PERM064, PERM076, PERM092, PERM101
+  reason: R1.1 (permissions-matrix), không thành issue
+- spec: BL (F012)
+  reason: LAB-4 không có BL cho F012; tiêu chí từ ADR-0004/0009, permissions-matrix, NFR
+- spec: Action Index F012
+  reason: F012 không có technical-spec nên không có mã action
+- spec: Thiết kế chi tiết purge thực xóa cho dữ liệu quá hạn
+  reason: ADR-0009 §2.5 dời R1.1; R1.0 chỉ làm yêu cầu có duyệt + hold (xem E12-16 và gaps)

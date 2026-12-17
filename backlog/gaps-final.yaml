@@ -1,0 +1,622 @@
+# Gap spec LAB-4 đã gộp và phân loại (84 gap thô từ 4 agent → 61 gap; 3 gap thô bỏ vì nguồn/backlog đã phủ).
+gaps:
+- id: G-01
+  spec: F001 A18-A20, F002 A6, F003 A5 (rút yêu cầu duyệt)
+  gap: A20 chỉ định nghĩa rút về DRAFT (rule/agreement). Với INBOUND_EXPIRY_TYPE_OVERRIDE (phiếu PENDING_APPROVAL) và LOT_CORRECTION, SM-020 của F002 không có trạng thái cho phiếu bị người kiểm rút, và F002 A6 chỉ có APPROVE/REJECT, nên không viết được tiêu chí nhánh cancel.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:415-421; LAB-4/specs/features/F002-inbound-receiving/technical-spec.md:236-240 (SM-020), mục 3.2 A6
+  handling: assumption
+  premise_ref: A-01
+  clarify_key: null
+  issues_affected: [E01-11, E02-12, E02-13, E03-07, E03-10]
+  open_reason: null
+  raw_refs: [A1]
+- id: G-02
+  spec: F001 FT01-01/03/05/08, approvals MASTER_CHANGE (PERM011, PERM013)
+  gap: CHECK approvals.target_type và APPROVER_ROLES có MASTER_CHANGE nhưng bảng handler của A18 không có dòng cho nó, và FT01-01/03/05/08 (master SKU, NCC, thiết bị, xe/tài xế, đều P0) không có feature spec hay screen spec chi tiết. Không epic nào có issue API/UI lập thay đổi master.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:366-374 (bảng handler), 510, 739; LAB-4/specs/generated/traceability-matrix.md:125-136; LAB-4/specs/generated/permissions-matrix.md:322
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-11
+  issues_affected: [E01-11, E14-09, E14-10, E13-04]
+  open_reason: null
+  raw_refs: [A2, D21]
+- id: G-03
+  spec: F001 A18 bảng handler, F004 A16 (DELIVERY_REVERSAL)
+  gap: F004 A16 nói fn_apply_delivery_reversal được F001 gọi khi approvals APPROVED, nhưng bảng handler của F001 A18 không có dòng DELIVERY_REVERSAL và cơ chế gọi (cùng giao dịch hay hàng đợi) chỉ là [INFERRED]. E04-22 không có điểm gọi để kiểm thử.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:366-374; LAB-4/specs/features/F004-order-allocation/technical-spec.md:385, 751
+  handling: fix-design
+  premise_ref: S-01
+  clarify_key: null
+  issues_affected: [E01-11, E04-21, E04-22]
+  open_reason: null
+  raw_refs: [A2, B4]
+- id: G-04
+  spec: 'Screen list: SCR009, SCR016, SCR017, SCR021, SCR024'
+  gap: 'Năm màn R1.0 chỉ có mô tả ngắn, không có screen spec hay wireframe: SCR009 (hàng đợi duyệt dùng chung), SCR016 (di chuyển lô HT), SCR017 (tra cứu tồn, chi tiết lô, form yêu cầu sửa lô), SCR021 (danh sách đơn, import CSV), SCR024 (lịch sử giao, xin đảo dòng). Thiếu danh mục phần tử, MSG, trạng thái UI nên không viết được tiêu chí chi tiết.'
+  evidence: LAB-4/specs/generated/screen-list.md:38,45-46,50,53; LAB-4/specs/generated/traceability-matrix.md:105-117; LAB-4/specs/features/F002-inbound-receiving/technical-spec.md A7 (gọi từ SC-17); LAB-4/specs/features/F003-inventory-lot-status/technical-spec.md A7 (SC-16)
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-12
+  issues_affected: [E03-11, E03-12, E04-03, E04-23, E01-11]
+  open_reason: null
+  raw_refs: [A3, A9, B3]
+- id: G-05
+  spec: 'Screen list: SCR038, SCR040'
+  gap: SCR038 (hàng đợi thiếu ghi chép HACCP, sổ vệ sinh) và SCR040 (hồ sơ thu hồi, đối soát) chỉ có mô tả ngắn, không có screen spec, danh mục phần tử và MSG; FE không nhận được issue UI có tiêu chí kiểm chứng.
+  evidence: LAB-4/specs/generated/screen-list.md (SCR038, SCR040); LAB-4/specs/generated/traceability-matrix.md:105-117; LAB-4/specs/features/F009-traceability-recall/technical-spec.md A6-A12
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-13
+  issues_affected: [E08-27, E09-19]
+  open_reason: null
+  raw_refs: [C14, C19]
+- id: G-06
+  spec: F001 A18, F002 A6, F003 A5 (MFA cho approver)
+  gap: A18 yêu cầu claim amr chứa mfa cho mọi lần duyệt kể cả approver là warehouse_lead hoặc qa, còn ADR-0004 chỉ nói MFA cho role đặc quyền; không rõ warehouse_lead có thuộc nhóm đó không.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:364; LAB-4/specs/decisions/ADR-0004-oidc-rbac-rls-maker-checker.md (mục 5)
+  handling: assumption
+  premise_ref: A-02
+  clarify_key: null
+  issues_affected: [E01-11, E02-12, E03-07, E12-02]
+  open_reason: null
+  raw_refs: [A4]
+- id: G-07
+  spec: F001 BL016, A10, A11, A18
+  gap: A18 viết 'BL016 không chạy ở đây mà ở A10 vào ngày hiệu lực', nhưng A10 không có bước nào cho BL016 và A11 ghi recheck_ready 'tính lúc đọc, không lưu'. Ba chỗ nói khác nhau về thời điểm và nơi BL016 chạy.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:250-260, 290, 380
+  handling: fix-design
+  premise_ref: S-02
+  clarify_key: null
+  issues_affected: [E01-11, E01-13, E01-14]
+  open_reason: null
+  raw_refs: [A5]
+- id: G-08
+  spec: F001 ALG-002 DRIVER, A5, A18 (kiểm DRIVER_LEGAL_BASELINE)
+  gap: Spec yêu cầu kiểm chặn nới lỏng baseline chạy lại ở A18 bằng DB function, nhưng ALG-002 mô tả là hàm TS (zod). Không nói bản SQL lấy baseline từ đâu (hằng số, bảng cấu hình hay tham số) và cách giữ đồng bộ TS với SQL.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:171, 655-689, mục 4.6
+  handling: assumption
+  premise_ref: A-03
+  clarify_key: null
+  issues_affected: [E01-03, E01-05, E01-11]
+  open_reason: null
+  raw_refs: [A6]
+- id: G-09
+  spec: F001 mục 4.6 PARAM_LABELS_JA, A8
+  gap: Từ điển nhãn tiếng Nhật chỉ có một ví dụ (bands.CHILLED.max), còn lại ghi '…'. Nhãn cho khoảng 25 khóa DRIVER và khóa DELIVERY_WINDOW chưa có, trong khi A8 (so sánh) và SCR010 E12 cần nhãn.
+  evidence: LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:713
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-10
+  issues_affected: [E01-08, E01-16, E01-17, E01-18, E01-19]
+  open_reason: null
+  raw_refs: [A7]
+- id: G-10
+  spec: F002 SCR012 E07 và BL020
+  gap: Bảng phần tử SCR012 ghi E07 (仕入先ロット番号) không bắt buộc, trong khi BL020, F002 A4 (supplier_lot_no NOT NULL, 1-40 ký tự) và schema lots đều coi là bắt buộc.
+  evidence: LAB-4/specs/screens/SCR012_InboundInspection/spec.md:73; LAB-4/specs/features/F002-inbound-receiving/functional-spec.md:104 (BL020); LAB-4/specs/features/F002-inbound-receiving/technical-spec.md (bảng receipts)
+  handling: fix-design
+  premise_ref: S-03
+  clarify_key: null
+  issues_affected: [E02-03, E02-16]
+  open_reason: null
+  raw_refs: [A8]
+- id: G-11
+  spec: F002 CAP-03 (US110), F003 CAP-02 (US121)
+  gap: F002 CAP-03 ghi màn SCR012 nhưng §6 và A7 nói yêu cầu sửa lô mở từ SC-17; F003 CAP-02 ghi SCR018 nhưng §6 và A7 dùng SC-16. Hai bảng CAP và hai mục §6 mâu thuẫn nên không rõ màn nào chứa thao tác.
+  evidence: LAB-4/specs/generated/traceability-matrix.md:144-148; LAB-4/specs/features/F002-inbound-receiving/technical-spec.md A7; LAB-4/specs/features/F003-inventory-lot-status/technical-spec.md A7
+  handling: fix-design
+  premise_ref: S-04
+  clarify_key: null
+  issues_affected: [E02-13, E03-08, E03-09, E03-11, E03-12]
+  open_reason: null
+  raw_refs: []
+- id: G-12
+  spec: SCR017 R1.0 và luồng SC-12 → SC-13
+  gap: LAB-1 gắn tra cứu tồn FT03-05 là P1 trong khi thiết kế R1.0 cần SCR017 (tra cứu, chi tiết lô, form sửa lô); và cạnh SC-12 → SC-13 của LAB-1 không có trong SCR012 §8 (lối ra là SCR018 và SC-02).
+  evidence: LAB-4/specs/generated/traceability-matrix.md:149-151; LAB-4/specs/generated/screen-flow.md:604, 612
+  handling: assumption
+  premise_ref: A-04
+  clarify_key: null
+  issues_affected: [E03-11, E02-18]
+  open_reason: null
+  raw_refs: []
+- id: G-13
+  spec: F002 A4 nhánh LOCATION_BAND_MISMATCH (BL024)
+  gap: Khi người dùng gửi lại cùng request quét sai dải (cùng key hoặc key mới), spec không nói 逸脱 ZONE_MISMATCH được tạo lại mỗi lần hay gộp; idempotency của A4 chỉ nói về receipts, ca này không tạo receipt nên không có dòng để so key.
+  evidence: 'LAB-4/specs/features/F002-inbound-receiving/technical-spec.md: mục A4 (BL024), INT-020'
+  handling: assumption
+  premise_ref: A-05
+  clarify_key: null
+  issues_affected: [E02-10, E08-10]
+  open_reason: null
+  raw_refs: [A10]
+- id: G-14
+  spec: F002 A4 / F008 raise_deviation (ZONE_MISMATCH, INT-020)
+  gap: Spec yêu cầu raise_deviation chạy trong giao dịch riêng trước khi F002 trả 422, nhưng PostgreSQL không có autonomous transaction; nếu cùng giao dịch thì rollback xóa mất 逸脱.
+  evidence: 'LAB-4/specs/features/F002-inbound-receiving/technical-spec.md: A4 BL024, INT-020; LAB-4/specs/features/F008-temperature-haccp/technical-spec.md: raise_deviation (ZONE_MISMATCH)'
+  handling: fix-design
+  premise_ref: S-05
+  clarify_key: null
+  issues_affected: [E02-10, E08-10]
+  open_reason: null
+  raw_refs: [C15]
+- id: G-15
+  spec: F003 A6 bước 5, F002 ALG-041, lots.quarantined_by
+  gap: ALG-041 lấy người cách ly của lô nhập lệch dải từ receipts.received_by, còn A6 nói F002 truyền người kiểm để set lots.quarantined_by, nhưng F002 confirm_inbound không liệt kê việc set quarantined_by/at khi tạo lô quarantine. Rủi ro người nhập hàng được duyệt thả chính lô mình cách ly (BL043).
+  evidence: 'LAB-4/specs/features/F003-inventory-lot-status/technical-spec.md: ALG-041, A6 bước 5; LAB-4/specs/features/F002-inbound-receiving/technical-spec.md: bảng lots'
+  handling: fix-design
+  premise_ref: S-06
+  clarify_key: null
+  issues_affected: [E02-09, E03-02, E03-07]
+  open_reason: null
+  raw_refs: [A11]
+- id: G-16
+  spec: F001 A0 và F002 A3 (Idempotency-Key cho POST dry-run)
+  gap: F001 A0 nói mọi POST/PATCH ghi nhận Idempotency-Key, còn F002 A3 là POST chỉ đọc (dry-run) và nói không cần. Chưa rõ middleware dùng chung miễn cho dry-run bằng cấu hình hay cờ route.
+  evidence: 'LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:622; LAB-4/specs/features/F002-inbound-receiving/technical-spec.md: A3 ''Who'''
+  handling: assumption
+  premise_ref: A-06
+  clarify_key: null
+  issues_affected: [E01-01, E02-08, E12-12]
+  open_reason: null
+  raw_refs: [A14]
+- id: G-17
+  spec: F004 A2 BL061 (tham chiếu đơn, erp_ref)
+  gap: Functional-spec nói mã tham chiếu đơn duy nhất theo khách, còn technical-spec và data-dictionary đặt UK toàn cục trên erp_ref (dùng chung cho số đơn khách nhập tay và mã ERP). Hai khách khác nhau có thể trùng số đơn của chính họ, UK toàn cục sẽ từ chối nhầm.
+  evidence: LAB-4/specs/features/F004-order-allocation/functional-spec.md:107 (BL061); LAB-4/specs/features/F004-order-allocation/technical-spec.md:108
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-01
+  issues_affected: [E04-01, E04-02, E14-14]
+  open_reason: null
+  raw_refs: [B1]
+- id: G-18
+  spec: F004 A2/A4 kiểu số lượng qty, data-dictionary OP-01 (GAP-023)
+  gap: BL060 viết 'số lượng > 0 theo số lẻ của đơn vị', technical-spec F004 dùng qty int và F005 A3 yêu cầu bằng nhau tuyệt đối, còn F002/F003 đã dùng numeric(12,3). Không viết được tiêu chí QTY_INVALID và phép trừ tồn nhất quán nếu chưa chốt một kiểu cho cả chuỗi nhập, phân bổ, giao.
+  evidence: LAB-4/specs/features/F004-order-allocation/functional-spec.md:106; LAB-4/specs/features/F004-order-allocation/technical-spec.md:107, §5.3 câu 4; LAB-4/specs/database/data-dictionary.md:1551 (OP-01); LAB-4/specs/database/prototype-vs-design.md:62
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-01
+  issues_affected: [E04-01, E04-12, E05-04, E14-11, E14-13, E14-14]
+  open_reason: null
+  raw_refs: [B2, D30]
+- id: G-19
+  spec: F004 A4/A8 và F005 A7 (phân bổ đổi sau khi đã publish tuyến)
+  gap: Sau publish, allocations.shipment_id đã gắn; nhưng A4 cho chạy lại phân bổ dòng ALLOCATED, A8 cho hủy dòng, A18 gỡ phân bổ khi lô bị cách ly. Phân bổ mới không mang shipment_id và hàm đồng bộ shipment chỉ chạy lúc publish, nên line_total của 出荷便, danh sách bốc và tuyến có thể lệch dòng đơn.
+  evidence: 'LAB-4/specs/features/F004-order-allocation/technical-spec.md: A4 (BL082), A8, A18; LAB-4/specs/features/F005-outbound-loading/technical-spec.md:239-245'
+  handling: assumption
+  premise_ref: A-07
+  clarify_key: null
+  issues_affected: [E05-01, E04-06, E04-04, E07-29]
+  open_reason: null
+  raw_refs: [B5]
+- id: G-20
+  spec: F005 A0 và mục 4.6 (HT_SESSION_IDLE_MIN)
+  gap: A0 ghi phiên thiết bị dùng chung hết hạn sau 10 phút không thao tác (ADR-0004) nhưng cấu hình HT_SESSION_IDLE_MIN = 15 [INFERRED]. Hai con số mâu thuẫn, E05-13 và E12-01 không có giá trị để kiểm thử.
+  evidence: LAB-4/specs/features/F005-outbound-loading/technical-spec.md:354, 410
+  handling: fix-design
+  premise_ref: S-07
+  clarify_key: null
+  issues_affected: [E05-13, E12-01]
+  open_reason: null
+  raw_refs: [B6]
+- id: G-21
+  spec: F005 A1/A3/A5 và SCR026 (MSG-026-02, BL091, BL105)
+  gap: 'Hai chỗ F005 chưa đủ để viết tiêu chí: (1) SCR026 có MSG-026-02 ''車両が変更されました'' nhưng A1 tìm theo xe nên không có nhánh xe khác và A3 dùng SHIPMENT_STALE, nên không rõ mã lỗi nào hiện MSG-026-02; BL091 gộp hai việc khác nhau; (2) A5 trả 409 USE_BY_REACHED nhưng không nói có ghi lot_events USE_BY_BLOCK như A3.'
+  evidence: LAB-4/specs/features/F005-outbound-loading/technical-spec.md:63-68, 108-109, 132, 209, 217; screens/SCR026_LoadingCheck/spec.md (MSG-026-02); features/F005-outbound-loading/functional-spec.md:89,94,103
+  handling: assumption
+  premise_ref: A-08
+  clarify_key: null
+  issues_affected: [E05-14, E05-15, E05-11]
+  open_reason: null
+  raw_refs: [B7, B8]
+- id: G-22
+  spec: F006 A3 và A4 (BL110, trạng thái dòng, xung đột đồng bộ)
+  gap: 'BL110 nói ghi POD cho dòng LOADED hoặc DISPATCHED, còn A3 chỉ nhận DISPATCHED và chưa có mã lỗi cho dòng chưa DISPATCHED (OP-X2). Cùng tình huống dòng bị chuyển tài xế/bỏ khỏi LIVE: A3 online trả 403/422/409 và mất dữ liệu, A4 đồng bộ phân loại CONFLICT và lưu pod_sync_conflicts.'
+  evidence: LAB-4/specs/features/F006-delivery-pod/technical-spec.md:136-137, 152-153, 231-235, 529-551; features/F006-delivery-pod/functional-spec.md:150; LAB-4/specs/system/architecture.md (OP-X2)
+  handling: fix-design
+  premise_ref: S-08
+  clarify_key: null
+  issues_affected: [E06-05, E06-06, E06-09, E06-20]
+  open_reason: null
+  raw_refs: [B9, B10]
+- id: G-23
+  spec: F006 A8 ACK_LATE, A7 và data model pods
+  gap: A7 lấy LATE_SYNC từ pods.late_sync và late_sync_ack_at IS NULL, A8 ACK_LATE ghi late_sync_ack_by/at 'qua approvals [INFERRED]'. Nhưng bảng pods (§4.2) không có hai cột đó, pods là append-only nên không UPDATE được, và approvals là bảng maker-checker không hợp để lưu xác nhận xem.
+  evidence: LAB-4/specs/features/F006-delivery-pod/technical-spec.md:303, 320, 387-401; LAB-4/specs/database/data-dictionary.md §4.2
+  handling: fix-design
+  premise_ref: S-09
+  clarify_key: null
+  issues_affected: [E06-08, E06-10, E06-12, E14-17]
+  open_reason: null
+  raw_refs: [B11]
+- id: G-24
+  spec: F006 A6 / F007 timeline kế hoạch (定義 始業/終業)
+  gap: 'F006 A6 cho tài xế sửa POD ''khi chưa 終業 ca đó'' nhưng spec không nói 終業 được ghi ở đâu (driver_work_logs DUTY_END? thao tác riêng?). F007 cũng không định nghĩa biên 始業/終業 của timeline kế hoạch (BL144: bắt đầu = LOAD đầu hay xuất kho; kết thúc = hoạt động cuối). Không viết được điều kiện kiểm và test biên.'
+  evidence: LAB-4/specs/features/F006-delivery-pod/technical-spec.md:289-291, 535; SCR032 E26; F007 technical-spec (BL144, mục timeline)
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-02
+  issues_affected: [E06-11, E07-11, E07-13, E07-37]
+  open_reason: null
+  raw_refs: [B12, C6]
+- id: G-25
+  spec: F004 A17 / F006 A3 và ADR-0005 (POD offline đến trễ và mốc 日付逆転)
+  gap: POD offline có thể lên server sau tối đa 8 giờ. Trong khoảng đó run_allocation và fn_load_scan của cùng cặp khách-SKU đọc mốc ⑤ cũ; POD đến trễ với delivered_at sớm hơn có thể đổi mốc sau khi lô đã phân bổ/bốc. Spec không nói xử lý lô trong cửa sổ đó và không có cảnh báo.
+  evidence: LAB-4/specs/features/F004-order-allocation/technical-spec.md:704-711, 415-419; LAB-4/specs/features/F006-delivery-pod/technical-spec.md:156, 235; ADR-0005 §2.4; F005 BL109
+  handling: leave-open
+  premise_ref: null
+  clarify_key: null
+  issues_affected: [E04-11, E05-07, E06-08]
+  open_reason: Cần chủ nghiệp vụ và Khách hàng A quyết định có chấp nhận rủi ro mốc 日付逆転 đổi do POD trễ hay không; BL109 (kiểm lại lúc bốc) giảm nhẹ nhưng không loại bỏ. R1.0 làm theo spec hiện tại, cảnh báo trên SCR022 chỉ thêm nếu khách yêu cầu.
+  raw_refs: [B13]
+- id: G-26
+  spec: F004 A4 chữ ký run_allocation và ADR-0007 §2.1
+  gap: ADR-0007 mô tả run_allocation(p_line, p_idem_key, p_actor) còn technical-spec A4 dùng bốn tham số (thêm p_trigger MANUAL|BR_RESOLVE) và dry-run chạy ở engine TS; ADR chưa nói tham số trigger, ảnh hưởng parity test.
+  evidence: LAB-4/specs/decisions/ADR-0007 §2.1; LAB-4/specs/features/F004-order-allocation/technical-spec.md:160
+  handling: fix-design
+  premise_ref: S-10
+  clarify_key: null
+  issues_affected: [E04-06, E04-13, E04-25]
+  open_reason: null
+  raw_refs: [B14]
+- id: G-27
+  spec: F007 A17/A18, driver_daily_totals (A5, A12)
+  gap: Kết quả A17 (duyệt điều chỉnh nhật ký) không nêu việc làm mới driver_daily_totals hay xếp A18 chạy lại, dù A18 liệt kê A17 là trigger; chiến lược làm mới driver_daily_totals chưa chốt nên cổng publish SQL có thể đọc số cũ.
+  evidence: F007 technical-spec Action Index (A17 Result, A18 trigger); BL144; ADR-0008; data-dictionary OP-17 (LAB-4/specs/database/data-dictionary.md:1569)
+  handling: fix-design
+  premise_ref: S-11
+  clarify_key: null
+  issues_affected: [E07-22, E07-28, E07-36, E07-37]
+  open_reason: null
+  raw_refs: [C1, C2]
+- id: G-28
+  spec: F007 A5, A11, A12, A15, A16 (thứ tự khóa) và Action Index (work-logs)
+  gap: Technical-spec F007 thiếu dòng 'Thứ tự khóa' mà ADR-0003 §2.7 bắt buộc cho mọi function ghi (A12 khóa tuyến của hai tài xế), và Action Index không có hàng cho GET/POST /api/drivers/{code}/work-logs và /work-log-adjustments dù A13-A17 mô tả.
+  evidence: LAB-4/specs/decisions/ADR-0003 §2.7 (dòng 40-67); F007 technical-spec Action Index; review R-03
+  handling: fix-design
+  premise_ref: S-12
+  clarify_key: null
+  issues_affected: [E07-08, E07-10, E07-29, E07-34, E07-35, E07-36]
+  open_reason: null
+  raw_refs: [C3, C9]
+- id: G-29
+  spec: F007 BL135-BL142, A2, ROUTE_EMPTY
+  gap: 'Ba chỗ chưa có quy tắc: (1) danh sách mã finding thiếu giới hạn năm và các mức gần ngưỡng (DUTY_YEAR_OVER_3300H, *_NEAR_LIMIT); (2) A2 không nêu thứ tự ưu tiên khi nhiều reason code cùng áp dụng; (3) ROUTE_EMPTY có trong bảng lỗi nhưng không gắn action nào.'
+  evidence: F007 technical-spec bảng mã finding, A2, bảng mã lỗi; BL142
+  handling: assumption
+  premise_ref: A-09
+  clarify_key: null
+  issues_affected: [E07-12, E07-19, E07-20, E07-08, E07-29, E07-04]
+  open_reason: null
+  raw_refs: [C4, C7, C8]
+- id: G-30
+  spec: F007 input_hash (ADR-0008)
+  gap: Chưa định nghĩa chuẩn hóa dữ liệu vào để tính route_versions.input_hash (thứ tự trường, định dạng thời gian, số); TS và SQL phải ra cùng giá trị.
+  evidence: LAB-4/specs/decisions/ADR-0008 (route_versions.input_hash)
+  handling: assumption
+  premise_ref: A-10
+  clarify_key: null
+  issues_affected: [E07-21, E07-23, E07-31]
+  open_reason: null
+  raw_refs: [C5]
+- id: G-31
+  spec: F007 A12 (đổi tài xế), INT-001, Q13 và F011 FT11-05 (estimate bản đồ >24 giờ)
+  gap: 'Ba điểm bản đồ chưa rõ: chặng từ điểm bàn giao không có GPS thì tính thời gian di chuyển thế nào; Q13 (trần phút bản đồ) chưa trả lời; cổng ''estimate quá 24 giờ thì không publish'' đặt ở publish_route (ADR-0010 §2.5) nhưng ADR-0008/F007 chưa nêu mã lỗi và vị trí (trong ROUTE_HAS_VIOLATIONS hay mã khác), và chưa rõ ''24 giờ'' là thời gian di chuyển hay tuổi dữ liệu cache.'
+  evidence: F007 technical-spec A12, INT-001, Open Questions Q13; LAB-4/specs/decisions/ADR-0010 §2.5 (dòng 41); LAB-4/specs/decisions/ADR-0008; LAB-1/data/client-qa.yaml Q13
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-03
+  issues_affected: [E07-10, E07-01, E07-02, E07-29, E11-12]
+  open_reason: null
+  raw_refs: [C10, C11, D33]
+- id: G-32
+  spec: F007 Q14 (diễn giải 改善基準告示) và 960h
+  gap: Q14 (nghỉ ≥30 phút mỗi 4 giờ lái, ngày >14h tối đa 2 lần/tuần, cách xử lý 年960時間) cần BrSE/pháp lý đối chiếu nguồn luật; trong khi đó các luật này vẫn là cổng cứng khi publish.
+  evidence: F007 technical-spec Open Questions (Q14); PREMISE LAB-4 G6 và OPS-LAW-01; LAB-4/specs/review R-07; LAB-1/data/client-qa.yaml Q14
+  handling: leave-open
+  premise_ref: null
+  clarify_key: null
+  issues_affected: [E07-14, E07-16, E07-27, E07-06]
+  open_reason: Chờ chủ nghiệp vụ Khách hàng A (Q14 đã nằm trong danh sách Q&A LAB-1) và người đối chiếu nguồn luật xác nhận phần bổ sung ngoài RFP; luật 'giá trị theo RFP' đã làm, phần bổ sung chạy theo PREMISE G6 và có thể đổi bằng version luật DRIVER nên không chặn việc cài.
+  raw_refs: [C11]
+- id: G-33
+  spec: F008 commit_logger_import (A8)
+  gap: RPC được mô tả là đọc file từ S3 và phân tích lại tối đa 200.000 dòng; PL/pgSQL không đọc S3 được và ADR-0003 quy định RPC thuần DB.
+  evidence: F008 technical-spec A8; LAB-4/specs/decisions/ADR-0003
+  handling: fix-design
+  premise_ref: S-13
+  clarify_key: null
+  issues_affected: [E08-06, E08-07, E08-28, E11-15]
+  open_reason: null
+  raw_refs: [C12]
+- id: G-34
+  spec: F008 FT08-06 sổ vệ sinh / khách thăm (PERM085)
+  gap: FT08-06 là P0 nhưng F008 chỉ có endpoint đóng (A17), không có endpoint tạo/xem bản ghi sổ vệ sinh; mẫu FORM-HACCP-01 không có trong spec. Phần ghi PERM085 đã có issue E08-21/E08-22 nên chỉ còn thiếu nội dung form.
+  evidence: LAB-4/specs/generated/feature-list.md (FT08-06); F008 technical-spec Action Index; LAB-4/specs/generated/traceability-matrix.md:131; backlog E08-21
+  handling: assumption
+  premise_ref: A-11
+  clarify_key: null
+  issues_affected: [E08-21, E08-22, E08-27]
+  open_reason: null
+  raw_refs: [C13, D21]
+- id: G-35
+  spec: F008 Q16 và QN-F008-01
+  gap: Q16 (mức nghiêm trọng của lệch) và QN-F008-01 (profile CSV của logger) còn mở; ALG-003 xếp CRITICAL/HIGH/MEDIUM theo delta và thời lượng và parser CSV cần file mẫu thật.
+  evidence: F008 technical-spec Open Questions; LAB-1/data/client-qa.yaml Q16
+  handling: leave-open
+  premise_ref: null
+  clarify_key: null
+  issues_affected: [E08-04, E08-09, E08-17]
+  open_reason: Chờ Khách hàng A trả lời Q16 và gửi file CSV mẫu của logger; làm trước bằng bảng mức mặc định và parser cấu hình theo profile, thay giá trị khi có trả lời (không đổi cấu trúc).
+  raw_refs: [C16]
+- id: G-36
+  spec: F008 BL186 (purge reading) và BL189 / alarm_sla_minutes
+  gap: BL186 (job purge reading quá hạn) thuộc dữ liệu lưu trữ của F012 nhưng nằm trong F008 và không có action; quan hệ giữa hằng 15 phút và cấu hình alarm_sla_minutes chưa rõ.
+  evidence: F008 functional-spec BL186, BL189; F008 technical-spec (alarm_sla_minutes)
+  handling: assumption
+  premise_ref: A-12
+  clarify_key: null
+  issues_affected: [E08-14, E08-13, E12-16]
+  open_reason: null
+  raw_refs: [C17, C18]
+- id: G-37
+  spec: F009 recall_case_lots (mô hình bảng)
+  gap: Mô hình recall_case_lots của technical-spec F009 (dòng lô × nơi WAREHOUSE/CUSTOMER) khác data-dictionary (lô × khách); ghi chú trong technical-spec yêu cầu chọn một mô hình.
+  evidence: F009 technical-spec (ghi chú S3, ALG-003); LAB-4/specs/database/data-dictionary.md
+  handling: fix-design
+  premise_ref: S-14
+  clarify_key: null
+  issues_affected: [E09-09, E09-11, E14-21]
+  open_reason: null
+  raw_refs: [C20]
+- id: G-38
+  spec: F009 Q12 (ALG-003 đối soát thu hồi)
+  gap: Công thức đối soát affected = on-hand + shipped = returned + unresolved + disposed mới là giả định (Q12-ASSUMPTION-1), chờ Khách hàng A xác nhận.
+  evidence: F009 technical-spec ALG-003, Q12; LAB-1/data/client-qa.yaml Q12
+  handling: assumption
+  premise_ref: A-13
+  clarify_key: null
+  issues_affected: [E09-09, E09-12, E09-13]
+  open_reason: null
+  raw_refs: [C22]
+- id: G-39
+  spec: F009 customers.legacy_codes (BRK-07), OP-15
+  gap: Chưa rõ vị trí lưu ánh xạ mã khách cũ dùng cho điểm đứt BRK-07; data-dictionary OP-15 ghi còn mở chờ F013.
+  evidence: 'F009 technical-spec Unresolved #2; LAB-4/specs/database/data-dictionary.md:1565 (OP-15)'
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-08
+  issues_affected: [E09-05, E13-04]
+  open_reason: null
+  raw_refs: [C23]
+- id: G-40
+  spec: F010 FT10-03 (audit evidence export), FT10-04 (gói HACCP tháng, PDF)
+  gap: Không có định nghĩa nội dung, tham số, định dạng và cấu trúc thư mục gói audit (chỉ có tên và manifest SHA-256); FORM-HACCP-01 và bố cục PDF gói HACCP tháng không có trong spec, F008 A19 chỉ cấp JSON.
+  evidence: LAB-4/specs/system/architecture.md:279; LAB-4/specs/generated/feature-list.md:256; LAB-4/specs/features/F008-temperature-haccp/technical-spec.md:437-446
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-06
+  issues_affected: [E10-02, E10-06, E10-07, E10-03]
+  open_reason: null
+  raw_refs: [D1, D2]
+- id: G-41
+  spec: F010 module reporting 'chỉ đọc' (ADR-0001) và audit export
+  gap: Architecture/ADR-0001 nói reporting chỉ đọc nhưng audit export tạo integration_jobs, file_objects và audit_log EXPORT (ghi dữ liệu).
+  evidence: LAB-4/specs/system/architecture.md:78; LAB-4/specs/decisions/ADR-0001-modular-monolith-nextjs.md (quy tắc ranh giới)
+  handling: fix-design
+  premise_ref: S-15
+  clarify_key: null
+  issues_affected: [E10-01, E10-02]
+  open_reason: null
+  raw_refs: [D3]
+- id: G-42
+  spec: F011 integration_jobs (DD §8.6, ADR-0010 §2.1) và import logger (F008 A1)
+  gap: ADR-0010 và data-dictionary đặt tên kind/interface và status khác nhau (ERP_ORDERS_IN vs ERP_ORDER_IN, RECEIVED→LOADED vs QUEUED/SUCCEEDED) và không có giá trị cho logger và file inbound; ADR-0010 nói import logger đi qua integration_jobs và SCR046 còn F008 A1 chỉ dùng file_objects/logger_imports/logger_import_row_errors.
+  evidence: LAB-4/specs/decisions/ADR-0010-batch-file-integrations-checksum-idempotency.md:30,36; LAB-4/specs/database/data-dictionary.md:1288-1296; LAB-4/specs/features/F008-temperature-haccp/technical-spec.md:50,60
+  handling: fix-design
+  premise_ref: S-16
+  clarify_key: null
+  issues_affected: [E14-06, E11-01, E11-15, E08-06]
+  open_reason: null
+  raw_refs: [D4, D8]
+- id: G-43
+  spec: F011 inbound-YYYYMMDD.csv và inventory-result-YYYYMMDD.csv (IF-ERP-01)
+  gap: File inbound từ ERP không có đích nạp ở R1.0 (lịch hẹn nhập FT02-01 là R1.1, không có bảng appointment); nội dung và hướng gửi của inventory-result hoàn toàn [Q] và enum ERP_SHIPMENT_OUT gợi ý 'kết quả giao' trong khi tên file là tồn/xuất.
+  evidence: LAB-4/specs/system/architecture.md:266-267; LAB-4/specs/generated/feature-list.md:80; LAB-4/specs/database/data-dictionary.md:1288; LAB-1/data/client-qa.yaml Q18
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-07
+  issues_affected: [E11-05, E11-03]
+  open_reason: null
+  raw_refs: [D5, D6]
+- id: G-44
+  spec: F011 FT11-03 archive (IF-ARCH-01)
+  gap: Architecture vẽ 'Kho archive' là hệ thống ngoài, ADR-0002 nói bucket S3 Object Lock trong tài khoản Khách hàng A; ảnh hưởng giao thức, xác thực và test.
+  evidence: LAB-4/specs/system/architecture.md:41,248; LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md:35
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-07
+  issues_affected: [E11-08, E11-09, E12-13, E10-07]
+  open_reason: null
+  raw_refs: [D7]
+- id: G-45
+  spec: F011 FT11-02 / F012 (user chưa đăng nhập lần đầu, claim IdP)
+  gap: Spec chỉ nói user chưa có role thì 403, không nêu cách it_admin gán role cho người chưa từng đăng nhập (chưa biết oidc_subject); claim IdP → user/role còn mở. Ngoài ra PERM002 (thiết bị dùng chung) không định nghĩa cách nhận biết phiên chạy trên thiết bị dùng chung (devices.device_type chưa có feature chủ, OP-07) và 'hết phiên khi kết thúc ca'.
+  evidence: LAB-4/specs/system/architecture.md:246; LAB-4/specs/generated/permissions-matrix.md:195,201; LAB-4/specs/database/data-dictionary.md:1557 (OP-07); LAB-1/data/client-qa.yaml Q19
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-04
+  issues_affected: [E11-07, E12-07, E12-01, E05-13, E06-13]
+  open_reason: null
+  raw_refs: [D9, D11]
+- id: G-46
+  spec: F012 FT12-01 (phiên), FT12-05 / approvals, F013 file_objects
+  gap: 'data-dictionary thiếu ba thứ các issue đang cần: bảng lưu phiên server-side (ADR-0004 §2.1) và dải V cho nó; giá trị approvals.target_type cho USER_ROLE, PURGE, LEGAL_HOLD, MIGRATION_SIGNOFF, DEVIATION_CLOSE, đóng thu hồi, điều chỉnh giờ làm (OP-04); và file_objects.purpose cho file nguồn migration (migration_batches.source_file_object_id là FK bắt buộc).'
+  evidence: LAB-4/specs/decisions/ADR-0004-oidc-rbac-rls-maker-checker.md (§2.1); LAB-4/specs/database/data-dictionary.md:1211, 1243, 1347, 1554 (OP-04), §8; review R-05
+  handling: fix-design
+  premise_ref: S-17
+  clarify_key: null
+  issues_affected: [E12-01, E14-04, E14-06, E12-06, E12-16, E13-02, E13-11, E08-17, E09-13, E07-36]
+  open_reason: null
+  raw_refs: [D10, D17, D22]
+- id: G-47
+  spec: F012 FT12-02 audit_log hash chain
+  gap: 'Cột prev_hash/row_hash [INFERRED] đòi một chuỗi nối tiếp: ghi song song tranh chấp khóa (ảnh hưởng p95 ghi ≤3 giây) và xung đột với partition theo tháng; spec không nêu phạm vi chuỗi.'
+  evidence: LAB-4/specs/database/data-dictionary.md:1257-1280
+  handling: assumption
+  premise_ref: A-14
+  clarify_key: null
+  issues_affected: [E12-10, E14-05, E15-09]
+  open_reason: null
+  raw_refs: [D12]
+- id: G-48
+  spec: F012 ADR-0001 T1 / ADR-0002 T2 (chuyển ~18 service prototype)
+  gap: ADR liệt kê việc chuyển khoảng 18 service từ supabase-js sang pg và vào src/modules/* là việc nền, nhưng mỗi service thuộc một feature; không giao rõ thì bị bỏ sót hoặc làm trùng.
+  evidence: LAB-4/specs/decisions/ADR-0001-modular-monolith-nextjs.md (Việc phải làm T1); LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md (Chi phí chuyển đổi)
+  handling: assumption
+  premise_ref: A-15
+  clarify_key: null
+  issues_affected: [E12-04, E12-05]
+  open_reason: null
+  raw_refs: [D13]
+- id: G-49
+  spec: F012 FT12-05 (purge), legal hold, DR-RET-01
+  gap: 'Ba điểm chưa chốt: FT12-05 là P0 R1.0 nhưng ADR-0009 §2.5 dời thiết kế chi tiết purge sang R1.1 (R1.0 cần job chạy thật hay chỉ luồng yêu cầu/duyệt/kiểm legal hold); legal_holds.scope jsonb không định nghĩa ánh xạ phạm vi tới bảng/hàng bị giữ; nhóm RET-3Y không phân biệt thời hạn lưu luật định riêng cho gạo/bò với chính sách công ty.'
+  evidence: LAB-4/specs/decisions/ADR-0009-append-only-events-with-reversal.md:46; LAB-4/specs/generated/feature-list.md:307; LAB-4/specs/database/data-dictionary.md:70-77, 1320-1335
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-05
+  issues_affected: [E12-16, E12-17, E09-14, E14-05]
+  open_reason: null
+  raw_refs: [D14, D15, D16]
+- id: G-50
+  spec: F012 OPS-ENV-01 và ADR-0002 (môi trường UAT)
+  gap: OPS-ENV-01 nêu dev/test/UAT/prod còn ADR-0002 chỉ dựng dev/staging/prod; không rõ UAT chạy ở staging hay môi trường riêng.
+  evidence: LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md:40; LAB-4/specs/system/architecture.md:6
+  handling: assumption
+  premise_ref: A-16
+  clarify_key: null
+  issues_affected: [E12-25, E15-14]
+  open_reason: null
+  raw_refs: [D18]
+- id: G-51
+  spec: F012 FT12-06 (component quét keyboard-wedge)
+  gap: Không có định dạng mã SKU/lô/vị trí, prefix/suffix của máy quét keyboard-wedge và loại mã vạch; không viết được tiêu chí nhận dạng quét chắc chắn.
+  evidence: LAB-4/specs/system/architecture.md:22; LAB-4/specs/decisions/ADR-0001 (PREMISE K4); LAB-1/data/client-qa.yaml Q20
+  handling: assumption
+  premise_ref: A-17
+  clarify_key: null
+  issues_affected: [E12-19]
+  open_reason: null
+  raw_refs: [D19]
+- id: G-52
+  spec: F012 PERM003 (trang chủ, /api/dashboard, SCR002)
+  gap: /api/dashboard và SCR002 chỉ có mô tả một dòng; danh sách khối việc theo role chưa chốt.
+  evidence: LAB-4/specs/generated/screen-list.md:31,86; LAB-4/specs/generated/traceability-matrix.md (mục 4)
+  handling: assumption
+  premise_ref: A-18
+  clarify_key: null
+  issues_affected: [E12-21]
+  open_reason: null
+  raw_refs: [D20]
+- id: G-53
+  spec: US161 (xử lý POD xung đột / đồng bộ trễ), SC-24
+  gap: F006 FR-F006-102 đặt hàng đợi ở tab SC-02/SCR028, còn permissions-matrix PERM065 gắn SC-24 (SCR024); không screen spec nào vẽ màn này, SCR032 chỉ nói phía tài xế. Cả SCR002 (tab POD) lẫn SCR028 đều chưa có phần tử.
+  evidence: LAB-4/specs/generated/traceability-matrix.md:112, 145; LAB-4/specs/generated/screen-list.md:86; LAB-4/specs/generated/screen-flow.md:207, 260
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-14
+  issues_affected: [E06-22, E06-10, E12-21, E07-38]
+  open_reason: null
+  raw_refs: [D20]
+- id: G-54
+  spec: PERM063 (version sửa POD) và SC-24
+  gap: PERM063 cấp DR quyền W* trên SC-24 (SCR024 納品履歴照会・取消), nhưng PERM130 giới hạn tài xế ở SC-31/SCR032/SCR033 và screen-list không tính DR vào SCR024.
+  evidence: LAB-4/specs/generated/traceability-matrix.md:146; LAB-4/specs/generated/screen-list.md:87; LAB-4/specs/generated/permissions-matrix.md:153
+  handling: assumption
+  premise_ref: A-19
+  clarify_key: null
+  issues_affected: [E06-11, E06-13, E04-23]
+  open_reason: null
+  raw_refs: []
+- id: G-55
+  spec: F013 nạp master, batch ROLLED_BACK, file nguồn (OP-18)
+  gap: 'Ba điểm F013 chưa có quy ước: master nạp từ hệ thống cũ có đi qua approvals hay nạp ACTIVE với ký của batch (PERM122); trạng thái ROLLED_BACK được liệt kê nhưng rollback cutover bằng khôi phục snapshot (ADR-0011) và dữ liệu đích append-only không có ''xóa theo batch''; layout 11+ file master, 4 file lô… và danh mục reason_code (OP-18) chưa có nên loader chỉ kiểm được bằng fixture giả lập.'
+  evidence: LAB-4/specs/database/data-dictionary.md:1337-1355, 1346, 1566 (OP-18); LAB-4/specs/generated/permissions-matrix.md:215; LAB-4/specs/decisions/ADR-0011-schema-migration-and-cutover.md:63
+  handling: assumption
+  premise_ref: A-20
+  clarify_key: null
+  issues_affected: [E13-01, E13-02, E13-04, E13-11, E13-14]
+  open_reason: null
+  raw_refs: [D24, D25, D26]
+- id: G-56
+  spec: E14 ADR-0011 (thứ tự FK giữa các dải V)
+  gap: ADR-0011 xếp file_objects ở V010-V029 trước devices (V038) nhưng file_objects.device_code FK devices; nhiều cột *_by, pods.deviation_id, loading_checks.deviation_id trỏ tới bảng ở dải sau. Làm theo thứ tự FK nghiêm ngặt là không thể.
+  evidence: LAB-4/specs/decisions/ADR-0011-schema-migration-and-cutover.md:43-56; LAB-4/specs/database/data-dictionary.md:1253; review R-06
+  handling: fix-design
+  premise_ref: S-18
+  clarify_key: null
+  issues_affected: [E14-06, E14-25, E14-29]
+  open_reason: null
+  raw_refs: [D27]
+- id: G-57
+  spec: E14 GAP-015 và GAP-027 (dữ liệu cũ của prototype)
+  gap: 'GAP-015: bản ghi prototype lưu version bằng chuỗi (kể cả UNKNOWN) và loading_checks không lưu version ngưỡng nên NOT NULL ở contract không áp được cho dòng cũ. GAP-027: delivery_reversals.approval_id NOT NULL nhưng dòng prototype không có phiếu duyệt.'
+  evidence: LAB-4/specs/database/prototype-vs-design.md:49, 71
+  handling: assumption
+  premise_ref: A-21
+  clarify_key: null
+  issues_affected: [E14-08, E14-15, E14-16, E14-24]
+  open_reason: null
+  raw_refs: [D28, D29]
+- id: G-58
+  spec: F013 POD_INDEX (target_entity)
+  gap: target_entity có POD_INDEX nhưng bảng pods cần route, tài xế, chứng cứ, thiết bị; dữ liệu POD cũ không có các thứ đó và ảnh là R1.1. Không rõ 'index POD' nạp vào đâu.
+  evidence: LAB-4/specs/database/data-dictionary.md:1346; LAB-4/specs/features/F006-delivery-pod/technical-spec.md
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-08
+  issues_affected: [E13-08, E13-03, E13-04]
+  open_reason: null
+  raw_refs: [D23]
+- id: G-59
+  spec: E15 cổng ACC-* (ACC-FUN/DATE/SCH/TEMP/TRC/NFR/MIG/GO)
+  gap: LAB-4 chỉ nhắc mã ACC-* ở ADR; nội dung tiêu chí từng cổng nằm trong RFP. Không viết được test chi tiết chỉ dựa LAB-4 và không được chép RFP.
+  evidence: LAB-4/specs/decisions/ADR-0003-postgres-rpc-transactional-logic.md:106; backlog E15-01
+  handling: clarify-issue
+  premise_ref: null
+  clarify_key: E16-09
+  issues_affected: [E15-01, E15-02, E15-03, E15-04, E15-05, E15-06]
+  open_reason: null
+  raw_refs: [D31]
+- id: G-60
+  spec: E15 đào tạo theo role
+  gap: LAB-1 chia đào tạo cho 7 role còn thiết kế LAB-4 có 11 role; không có bảng 7 nhóm để ánh xạ.
+  evidence: LAB-4/specs/system/permissions.md (11 role); LAB-1/data/wbs-tasks.yaml 16.1
+  handling: assumption
+  premise_ref: A-22
+  clarify_key: null
+  issues_affected: [E15-15, E15-16, E15-17]
+  open_reason: null
+  raw_refs: [D32]
+- id: G-61
+  spec: 35 BL không dẫn nguồn (F004 5, F005 2, F006 1, F007 3, F008 17, F009 7)
+  gap: 35 BL không dẫn bất kỳ nguồn nào (RFP, PREMISE, LAB-1, ADR), tập trung ở F008 (17 BL) và F009 (7 BL); issue vẫn viết theo câu rule của spec nhưng không truy ngược được yêu cầu gốc.
+  evidence: LAB-4/specs/generated/behavior-logic.md:557-584; LAB-4/specs/generated/traceability-matrix.md:120-124
+  handling: leave-open
+  premise_ref: null
+  clarify_key: null
+  issues_affected: [E04-04, E04-05, E04-06, E04-11, E04-12, E04-17, E04-19, E04-20, E04-25, E05-08, E05-12, E05-16, E05-18, E06-13, E07-10, E07-33, E07-34, E07-35, E07-36, E07-39, E07-42, E07-43, E08-03, E08-04, E08-05, E08-06, E08-07, E08-08, E08-10, E08-12, E08-15, E08-16, E08-18, E08-19, E08-20, E08-24, E08-25, E08-26, E08-27, E09-03, E09-04, E09-05, E09-06, E09-07, E09-08, E09-11, E09-13, E09-14, E09-17, E09-18, E10-06]
+  open_reason: Việc bổ sung nguồn là của chủ thiết kế LAB-4 (đối chiếu spec với RFP); không chặn việc cài vì issue theo câu rule hiện có. Mỗi issue chứa các BL này được người review đánh dấu cần kiểm lại nguồn khi chủ thiết kế bổ sung.
+  raw_refs: []
+dropped:
+- raw: A12
+  reason: Hợp đồng change_lot_status với deviation_decision_id đã có trong F003 technical-spec (dòng 178-195, 417) và F008 (dòng 179); không còn hở
+  issues: [E03-03, E08-18]
+- raw: A13
+  reason: 'Backlog đã phủ: lot_date_corrections, v_lot_effective_dates, receipt_photos ở E14-11; lot_status_transitions ở E14-12'
+  issues: [E14-11, E14-12]
+- raw: C21
+  reason: 'F003 technical-spec A7 và mục 4.2 đã có lot_events MOVED (dòng 236, 319, 354); ghi chú ''Unresolved #1'' của F009 đã cũ; E14-12 và E03-08 phủ'
+  issues: [E14-12, E03-08, E09-08]

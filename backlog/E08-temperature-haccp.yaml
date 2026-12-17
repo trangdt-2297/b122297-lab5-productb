@@ -1,0 +1,1220 @@
+epic:
+  id: E08
+  title: F008 Giám sát nhiệt độ, 逸脱 & hồ sơ HACCP
+  spec_refs:
+  - F008
+  - ADR-0003
+  - ADR-0006
+  - ADR-0009
+  release: R1.0
+  summary: Import CSV logger có băm SHA-256 và kiểm từng dòng, đánh giá reading theo ngưỡng 3 dải nhiệt
+    có version (làm tròn 0,1°C), gom excursion thành alarm có SLA 15 phút, 再測定, tự mở và cách ly lô, hồ
+    sơ 逸脱 có duyệt đóng, hàng đợi thiếu ghi chép HACCP.
+issues:
+- key: E08-01
+  parent: null
+  title: '[F008] Làm tròn nửa xa số 0 về 0,1°C và parse decimal chính xác (TS + SQL)'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A01
+  - F008-A04
+  - F008-A06
+  - BL167
+  - ACC-TEMP-01
+  - ALG-001
+  depends_on: []
+  body: |+
+    **Mục tiêu:** Hàm làm tròn dùng chung cho reading logger, nhập/xuất/giao (A6) và 再測定: parse chuỗi thập phân thành numeric (không qua float), làm tròn nửa xa 0 về 1 chữ số trước khi so ngưỡng.
+
+    **Phạm vi:** Định nghĩa gốc là F001 BL009; issue này dùng lại và bảo đảm bản TS và SQL cho cùng kết quả. Không đổi chế độ làm tròn nếu Q09 khác đi: mode lấy từ rule params.
+
+    **Spec:** F008-A01, F008-A04, F008-A06, BL167, ACC-TEMP-01, ALG-001
+
+    **Ghi chú kỹ thuật:** Ví dụ 5,05→5,1; −17,95→−18,0; −0,05→−0,1. Tái dùng LAB-2 temperature-check.ts:63-75 làm điểm xuất phát.
+
+    **Phụ thuộc:** không; ngoài epic: E01 (F001 BL009, ALG-001)
+
+  acceptance:
+  - Bảng biên CHILLED 5.0/5.04/5.05 và FROZEN −18.0/−17.95/−17.94 cho in_range true/true/false và true/true/false
+    (SC-003)
+  - 5,05 dạng chuỗi không bị lệch do float
+  - TS và SQL cho cùng kết quả trên 1000 giá trị ngẫu nhiên có chuỗi 2 chữ số thập phân
+  - Giá trị rỗng/không phải số bị từ chối ở bước parse
+  constraint: temp-zones
+  why_separate: Ngưỡng nhiệt là chính sách công ty có 3 dải và sai một nấc làm tròn làm alarm sai (G1);
+    cần test biên riêng.
+- key: E08-02
+  parent: null
+  title: '[F008] So ngưỡng theo dải nhiệt và version TEMP tại thời điểm đo (biên bao gồm)'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A01
+  - F008-A04
+  - F008-A06
+  - BL168
+  - BR-TEMP-01
+  - ADR-0006
+  - ALG-001
+  - GAP-015
+  depends_on:
+  - E08-01
+  body: |+
+    **Mục tiêu:** Với mỗi reading chọn rule TEMP ACTIVE theo ngày JST của recorded_at, so giá trị đã làm tròn với bands[AMBIENT/CHILLED/FROZEN] (min/max, inclusive theo params) và ghi rule_version_id + in_range.
+
+    **Phạm vi:** Ngưỡng là chính sách của Khách hàng A, không hard-code; thiếu version thì RULE_VERSION_MISSING, không dùng mặc định. Excursion vắt qua ranh giới version: lưu version của reading đầu, rule_versions_used liệt kê cả hai.
+
+    **Spec:** F008-A01, F008-A04, F008-A06, BL168, BR-TEMP-01, ADR-0006, ALG-001, GAP-015
+
+    **Phụ thuộc:** E08-01; ngoài epic: E01 (rule_versions TEMP)
+
+  acceptance:
+  - AMBIENT 15–25, CHILLED 0–5, FROZEN ≤−18 đều bao gồm biên
+  - 'Đổi version giữa file: mỗi reading dùng version của ngày đo'
+  - 'Không có version TEMP: lỗi RULE_VERSION_MISSING, không có reading nào được ghi'
+  - Dùng dải của thiết bị (devices.temp_band), không suy từ giá trị
+  constraint: temp-zones
+  why_separate: Tách khỏi làm tròn để test việc chọn version và biên theo từng dải độc lập.
+- key: E08-03
+  parent: null
+  title: '[F008] API master logger (devices): tạo/sửa có duyệt, hiệu lực không chồng, dải khớp khu'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A20
+  - FR-F008-001
+  - BL187
+  - GAP-016
+  - table:devices
+  depends_on: []
+  body: |+
+    **Mục tiêu:** GET/POST/PATCH /api/masters/logger-devices: logger_code duy nhất theo khoảng hiệu lực (không chồng), temp_band khớp zone (DL-A01→A, DL-C01→C, DL-F01→F), tạo bởi master_admin rồi approver duyệt (maker-checker F001).
+
+    **Phạm vi:** Màn hình master thuộc nhóm màn F001/E01; issue này là API và rule. Thiết bị hết hiệu lực làm reading bị từ chối ở import.
+
+    **Spec:** F008-A20, FR-F008-001, BL187, GAP-016, table:devices
+
+    **Phụ thuộc:** không; ngoài epic: E01 (approvals, master), E14 (bảng devices, GAP-016)
+
+  acceptance:
+  - Hai hiệu lực chồng nhau cho cùng logger_code bị từ chối
+  - temp_band không khớp zone bị từ chối
+  - Người tạo không tự duyệt
+  - Thiết bị mới ở DRAFT/PENDING_APPROVAL không dùng được cho import
+  constraint: none
+- key: E08-04
+  parent: null
+  title: '[F008] LoggerCsvParser và khung import CSV: mã hóa UTF-8/BOM/Shift_JIS, profile STD-V1'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A01
+  - F008-A02
+  - F008-A03
+  - F008-A04
+  - F008-A05
+  - FR-F008-201
+  - FR-F008-204
+  - SM-003
+  - US015
+  - F008-INT-001
+  - BL161
+  - BL165
+  - GAP-038
+  depends_on: []
+  body: "**Mục tiêu:** \n- Luồng nhận file CSV logger: upload → preview có đếm và lỗi từng dòng → commit\
+    \ hoặc hủy. Cha gom các sub-issue của CAP-01.\n- Parser đọc byte gốc, giải mã được UTF-8 (có/không\
+    \ BOM) hoặc Shift_JIS, map cột theo profile STD-V1 (device_id, timestamp, value, unit), kiểm cấu trúc:\
+    \ đủ cột, ≥1 dòng dữ liệu, ≤200.000 dòng, ≤10MB; sai thì từ chối cả file (LOGGER_FILE_STRUCTURE) nhưng\
+    \ vẫn lưu file.\n\n**Phạm vi:** \n- Profile là cấu hình [INFERRED, Q&A pending: QN-F008-01]; Shift_JIS\
+    \ có ký tự lỗi báo LOGGER_FILE_STRUCTURE, không đoán mã hóa lần hai. Dòng lỗi riêng lẻ không làm hỏng\
+    \ cả file (BL161).\n\n**Spec:** F008-A01, F008-A02, F008-A03, F008-A04, F008-A05, FR-F008-201, FR-F008-204,\
+    \ SM-003, US015, F008-INT-001, BL161, BL165, GAP-038\n\n**Phụ thuộc:** không\n\n"
+  acceptance:
+  - US015 kịch bản 1 và 2 xanh
+  - Cùng file upload lần hai bị 409 LOGGER_FILE_DUPLICATE
+  - Mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - File Shift_JIS hợp lệ đọc đúng; ký tự lỗi trả LOGGER_FILE_STRUCTURE
+  - Thiếu cột header hoặc 0 dòng dữ liệu bị từ chối cả file
+  - 200.001 dòng bị từ chối; file >10MB trả 413; đuôi khác .csv/.txt trả 415
+  - Dòng COLUMN_COUNT ghi lỗi dòng, không dừng cả file
+  constraint: none
+- key: E08-05
+  parent: null
+  title: '[F008] Kiểm từng dòng CSV: thiết bị, giá trị, đơn vị, timestamp và múi giờ'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A01
+  - F008-INT-001
+  - BL162
+  - BL165
+  - BL166
+  - BL187
+  - FR-F008-203
+  - FR-F008-202
+  - BL163
+  - BL164
+  - BL188
+  depends_on:
+  - E08-04
+  - E08-03
+  - E08-01
+  body: "**Mục tiêu:** \n- Mỗi dòng phải có thiết bị đã đăng ký và đang hiệu lực (DEVICE_UNKNOWN, DEVICE_INACTIVE),\
+    \ giá trị thập phân dấu chấm (VALUE_FORMAT), đơn vị °C/℃/C (UNIT_INVALID, không quy đổi °F), trong\
+    \ −50,0…+60,0 (VALUE_IMPLAUSIBLE); lỗi ghi vào logger_import_row_errors có row_no vật lý (header là\
+    \ dòng 1).\n- Timestamp có offset dùng offset đó, không có thì hiểu theo timezone user chọn (Asia/Tokyo\
+    \ hoặc UTC); lưu ISO 8601; dòng ở tương lai quá upload+5 phút bị TS_FUTURE; >50% dòng TS_FUTURE thì\
+    \ từ chối cả file LOGGER_TIMEZONE_SUSPECT.\n\n**Phạm vi:** \n- Chấp nhận ISO 8601 và YYYY/MM/DD HH:mm[:ss];\
+    \ trước ngày bắt đầu hiệu lực của logger đã thuộc DEVICE_INACTIVE ở issue kiểm dòng.\n\n**Spec:**\
+    \ F008-A01, F008-INT-001, BL162, BL165, BL166, BL187, FR-F008-203, FR-F008-202, BL163, BL164, BL188\n\
+    \n**Ghi chú kỹ thuật:** \n- Trùng thời điểm và cùng giá trị thì tính \"trùng\", khác giá trị thì từ\
+    \ chối dòng mới giữ reading cũ (BL166, READING_CONFLICT được xác định lúc commit). Preview kèm 5 dòng\
+    \ lỗi đầu.\n\n**Phụ thuộc:** E08-04, E08-03, E08-01\n\n"
+  acceptance:
+  - 'File 96 dòng có dòng 57 sai: 95 dòng hợp lệ, row_no=57 (SC-002)'
+  - Dòng °F bị UNIT_INVALID, các dòng khác vẫn nhận (US015-2)
+  - Giá trị 5,0 (dấu phẩy) là VALUE_FORMAT; giá trị 80 là VALUE_IMPLAUSIBLE
+  - Thiết bị hết hiệu lực tại thời điểm đo bị DEVICE_INACTIVE
+  - 'Chọn nhầm UTC cho file JST: >50% dòng tương lai → 422 LOGGER_TIMEZONE_SUSPECT'
+  - Timestamp không offset hiểu đúng theo múi giờ chọn
+  - Định dạng 2026/13/01 25:00 là TS_FORMAT
+  - Timezone ngoài danh sách bị từ chối
+  constraint: none
+- key: E08-06
+  parent: null
+  title: '[F008] API logger-imports: SHA-256 chống trùng, preview mô phỏng ALG-001/004, errors.csv'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A01
+  - FR-F008-202
+  - BL160
+  - BL161
+  - SM-003
+  - US015
+  - SCR035
+  - PERM080
+  - ALG-001
+  - ALG-004
+  - FR-F008-203
+  - BL169
+  - F008-A02
+  - F008-A03
+  - F008-A05
+  depends_on:
+  - E08-04
+  - E08-05
+  - E08-08
+  - E08-19
+  body: "**Mục tiêu:** \n- Controller nhận multipart, tính SHA-256 trên byte gốc, 409 LOGGER_FILE_DUPLICATE\
+    \ nếu trùng import COMMITTED, trả lại bản PREVIEWED cùng hash của người khác, lưu file_objects(LOGGER_CSV)\
+    \ và logger_imports (VALIDATING→PREVIEWED/REJECTED, preview_expires_at +30 phút), trả preview đếm.\n\
+    - Chạy cùng thuật toán gom excursion và phát hiện thiếu dữ liệu ở chế độ không ghi để preview có counts.alarms_expected,\
+    \ gaps, gap_slots và danh sách alarm dự kiến.\n- A2 trả cấu trúc như preview + row_errors phân trang\
+    \ (size ≤200); A3 trả errors.csv UTF-8 có BOM (row_no,error_code,message_ja,raw_line); A5 hủy preview\
+    \ (CANCELLED, giữ file) và danh sách lọc từ–đến/status/logger_code; job dọn preview quá 30 phút thành\
+    \ CANCELLED (actor SYSTEM).\n\n**Phạm vi:** \n- File bị REJECTED vẫn lưu S3 để kiểm toán. Lỗi S3/DB\
+    \ trả 500 và không ghi nửa vời.\n\n**Spec:** F008-A01, FR-F008-202, BL160, BL161, SM-003, US015, SCR035,\
+    \ PERM080, ALG-001, ALG-004, FR-F008-203, BL169, F008-A02, F008-A03, F008-A05\n\n**Phụ thuộc:** E08-04,\
+    \ E08-05; ngoài epic: E14 (logger_imports, file_objects, unique partial index), E11 (S3), E08-08,\
+    \ E08-19\n\n"
+  acceptance:
+  - 'Upload file đã COMMITTED: 409 kèm import_no cũ, số reading không đổi (SC-001)'
+  - 'Hai tab upload cùng file: tab 2 nhận lại bản PREVIEWED của tab 1'
+  - File REJECTED vẫn còn trong file_objects; thiếu Idempotency-Key hoặc sai role trả 400/403
+  - Preview và commit cho cùng số alarm trên cùng file
+  - Mô phỏng không ghi bản ghi nào vào bảng nghiệp vụ
+  - Danh sách alarm dự kiến có logger, từ–đến, đỉnh, mức độ
+  - errors.csv mở đúng tiếng Nhật trong Excel (BOM); hủy preview giữ file S3, trạng thái CANCELLED
+  - Preview hết 30 phút được job chuyển CANCELLED; auditor và it_admin chỉ đọc; role khác 403
+  constraint: none
+- key: E08-07
+  parent: null
+  title: '[F008] Xác nhận nhập: RPC commit_logger_import và POST commit'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A04
+  - FR-F008-003
+  - FR-F008-204
+  - FR-F008-401
+  - BL166
+  - BL172
+  - SM-003
+  - ADR-0003
+  - ADR-0009
+  - GAP-038
+  - table:temperature_readings
+  - US015
+  - SCR035
+  depends_on:
+  - E08-06
+  - E08-02
+  - E08-08
+  - E08-10
+  body: "**Mục tiêu:** \n- RPC khóa logger_imports FOR UPDATE (tầng 0), kiểm PREVIEWED chưa hết hạn (409\
+    \ LOGGER_IMPORT_STATE, 410 LOGGER_PREVIEW_EXPIRED), kiểm lại unique hash (LOGGER_FILE_DUPLICATE),\
+    \ insert reading ON CONFLICT (logger_code, recorded_at) DO NOTHING, ghi READING_CONFLICT khi khác\
+    \ giá trị, rồi đánh giá và tạo alarm/逸脱/cách ly trong cùng transaction; cập nhật COMMITTED và audit.\n\
+    - Endpoint gọi RPC, map lỗi (409 STALE_VERSION, LOGGER_IMPORT_STATE, LOGGER_PREVIEW_EXPIRED, LOGGER_FILE_DUPLICATE)\
+    \ và trả {status, counts inserted/duplicate/conflict/rejected, alarms[], haccp_missing_items}; sau\
+    \ commit xếp job email ALARM_RAISED cho từng alarm mới.\n\n**Phạm vi:** \n- Reading append-only (trigger\
+    \ chặn UPDATE/DELETE, ADR-0009). Cách RPC đọc lại file từ S3 chưa khả thi trong PL/pgSQL (xem gap):\
+    \ chốt trước khi làm.\n\n**Spec:** F008-A04, FR-F008-003, FR-F008-204, FR-F008-401, BL166, BL172,\
+    \ SM-003, ADR-0003, ADR-0009, GAP-038, table:temperature_readings, US015, SCR035\n\n**Ghi chú kỹ thuật:**\
+    \ \n- Rule version chọn theo thời điểm đo, không theo lúc import. Thứ tự khóa: logger_imports (0)\
+    \ → advisory (nếu có) → order_lines → lots theo id, F003 gọi một lần với mảng lô.\n\n**Phụ thuộc:**\
+    \ E08-06, E08-02, E08-08, E08-10; ngoài epic: E03 (F003 change_lot_status), E14 (partial unique index,\
+    \ trigger)\n\n"
+  acceptance:
+  - 'Commit file 96 dòng: 96 reading có file_sha256 và rule_version_id (US015-1)'
+  - 'Hai tab commit cùng lúc: chỉ một thành công (409 cho tab kia)'
+  - Reading trùng giá trị đếm duplicate, khác giá trị vào row_errors READING_CONFLICT
+  - Lỗi giữa chừng rollback toàn bộ, import vẫn PREVIEWED
+  - Gọi thẳng RPC cho import hết hạn trả 410
+  - Gửi lặp cùng Idempotency-Key trả response cũ; row_version lệch trả 409 STALE_VERSION
+  - Mỗi alarm mới có đúng một job mail ALARM_RAISED
+  - Response liệt kê quarantined_lots mỗi alarm
+  constraint: temp-zones
+  why_separate: Ranh giới nguyên tử nhập reading + alarm + cách ly (ADR-0003); là nơi áp ngưỡng nhiệt
+    chính sách và cần test riêng về hash, hết hạn và rollback.
+- key: E08-08
+  parent: null
+  title: '[F008] ALG-001: gom reading vượt ngưỡng thành excursion/alarm, nối giữa các file'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A04
+  - ALG-001
+  - BL169
+  - BL170
+  - FR-F008-401
+  depends_on:
+  - E08-02
+  body: |+
+    **Mục tiêu:** Chuỗi reading ngoài ngưỡng liên tiếp (cách nhau ≤ interval+tolerance, tối đa 22 phút) của một thiết bị là một excursion lưu first/last/peak/duration/reading_count/version; excursion còn mở ở reading cuối file được giữ excursion_open và file sau nối vào cùng alarm.
+
+    **Spec:** F008-A04, ALG-001, BL169, BL170, FR-F008-401
+
+    **Phụ thuộc:** E08-02
+
+  acceptance:
+  - 'Hai file liên tiếp có excursion vắt qua: 1 alarm, reading_count cộng dồn (SC-004)'
+  - Khoảng trống >interval+tolerance đóng excursion
+  - Reading trong ngưỡng đóng excursion và đặt duration
+  - File lấp khoảng quá khứ có excursion sinh alarm mới, detection_delay_min lớn
+  constraint: temp-zones
+  why_separate: Quy tắc gom theo ngưỡng chính sách quyết định số alarm/逸脱 và cách ly; nhánh nối giữa file
+    dễ sai nên cần test riêng.
+- key: E08-09
+  parent: null
+  title: '[F008] ALG-003: xếp mức độ CRITICAL/HIGH/MEDIUM từ delta và thời lượng'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A04
+  - F008-A06
+  - ALG-003
+  - BL171
+  - Q16
+  depends_on:
+  - E08-08
+  body: |+
+    **Mục tiêu:** delta = khoảng cách đỉnh tới biên gần nhất bị vượt; CRITICAL nếu delta ≥3,0°C hoặc ≥60 phút, HIGH nếu ≥1,0°C hoặc ≥30 phút, còn lại MEDIUM; ZONE_MISMATCH tối thiểu HIGH; nối tiếp chỉ nâng mức không hạ.
+
+    **Phạm vi:** Ngưỡng nằm trong rule_versions.params.severity [Q&A pending: Q16], không hard-code.
+
+    **Spec:** F008-A04, F008-A06, ALG-003, BL171, Q16
+
+    **Phụ thuộc:** E08-08
+
+  acceptance:
+  - Đỉnh 5,3°C CHILLED kéo dài 45 phút là HIGH
+  - Delta 3,0°C hoặc 60 phút là CRITICAL
+  - Alarm nối tiếp không bị hạ mức
+  - Đổi params.severity đổi kết quả không cần sửa code
+  constraint: temp-zones
+  why_separate: Mức độ quyết định thứ tự hàng đợi SLA; tham số là chính sách chờ khách chốt.
+- key: E08-10
+  parent: null
+  title: '[F008] ALG-002 lô bị ảnh hưởng, deviation_lots và hàm raise_deviation'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A04
+  - F008-A06
+  - ALG-002
+  - BL169
+  - BL172
+  - SM-001
+  - SM-002
+  - ADR-0003
+  - GAP-040
+  - GAP-049
+  - table:deviation_lots
+  - FR-F008-401
+  - BL176
+  - GAP-031
+  depends_on:
+  - E08-08
+  - E08-02
+  - E08-09
+  body: "**Mục tiêu:** \n- Với mỗi alarm mới: tạo deviations (source LOGGER), tìm lô có mặt ở khu của\
+    \ logger trong khoảng excursion từ lịch sử vị trí lot_events, liên kết ON_HAND (cách ly nếu available)\
+    \ hoặc SHIPPED (chỉ liên kết, không đổi tồn), gọi F003 change_lot_status một lần với mảng mọi lô available\
+    \ của mọi alarm trong file.\n- Hàm DB dùng chung cho F002/F005/F006 gọi trong transaction của chúng\
+    \ khi lệch dải/ngoài ngưỡng: mỗi nguồn sinh một alarm (TEMP_EXCURSION hoặc ZONE_MISMATCH) và một 逸脱;\
+    \ ZONE_MISMATCH chỉ từ INBOUND với lot_ids rỗng; POD đặt impact=SHIPPED và không đổi tồn.\n\n**Phạm\
+    \ vi:** \n- Việc gọi hàm nằm ở epic E02, E05, E06; issue này cung cấp hàm và test hợp đồng.\n\n**Spec:**\
+    \ F008-A04, F008-A06, ALG-002, BL169, BL172, SM-001, SM-002, ADR-0003, GAP-040, GAP-049, table:deviation_lots,\
+    \ FR-F008-401, BL176, GAP-031\n\n**Ghi chú kỹ thuật:** \n- Không gọi lặp từng lô để giữ thứ tự khóa\
+    \ order_lines → lots (ADR-0003 §2.7). Lô đã quarantine/hold chỉ liên kết. Cần F003 ghi MOVED có vị\
+    \ trí.\n\n**Phụ thuộc:** E08-08; ngoài epic: E03 (F003 change_lot_status, lot_events MOVED), E14 (deviation_lots),\
+    \ E08-02, E08-09; ngoài epic: E02, E05, E06 (nơi gọi), E03\n\n"
+  acceptance:
+  - 'Seed excursion 45 phút 5,3°C khu C với 4 lô available và 1 lô đã xuất: 4 lô quarantine, 1 lô SHIPPED,
+    逸脱 OPEN (US016)'
+  - Lô ở vị trí cách ly cùng dải vẫn được tính
+  - F003 từ chối bước nào thì rollback toàn bộ commit
+  - Alarm nhiều lô gọi F003 đúng một lần
+  - Tổ hợp không hợp lệ (ZONE_MISMATCH từ LOADING) bị từ chối
+  - POD tạo deviation_lots impact=SHIPPED, lots.status không đổi
+  - ZONE_MISMATCH vẫn ghi alarm + 逸脱 dù gọi từ transaction bị rollback ở F002 (xem gap)
+  - Trả {alarm_id, deviation_id}
+  constraint: temp-zones
+  why_separate: Cách ly tự động theo khu và khoảng thời gian là phản ứng bắt buộc với vượt ngưỡng nhiệt
+    (RFP D6) và dễ gây deadlock nếu sai thứ tự khóa. Cùng một cơ chế sinh alarm cho 4 nguồn dưới ngưỡng
+    nhiệt chính sách (BR-TEMP-02); một hợp đồng duy nhất tránh sai khác giữa các feature.
+- key: E08-11
+  parent: null
+  title: '[F008] GET /api/alarms hàng đợi SLA và reading quanh excursion'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A07
+  - FR-F008-101
+  - FR-F008-205
+  - FR-F008-206
+  - BL173
+  - US016
+  - SCR036
+  - PERM081
+  depends_on:
+  - E08-08
+  body: |+
+    **Mục tiêu:** Hàng đợi lọc status/severity/zone/source/overdue, tính sla ở server theo now() của DB (due_at = raised_at + alarm_sla_minutes từ rule của alarm; sla_state ON_TRACK/WARNING/OVERDUE/MET/MISSED), sắp theo severity → remaining_sec → raised_at; thêm GET /api/alarms/{id}/readings?window=60.
+
+    **Phạm vi:** warehouse_lead chỉ thấy khu được gán; manager/auditor chỉ đọc.
+
+    **Spec:** F008-A07, FR-F008-101, FR-F008-205, FR-F008-206, BL173, US016, SCR036, PERM081
+
+    **Phụ thuộc:** E08-08
+
+  acceptance:
+  - Alarm OPEN sắp CRITICAL trước, cùng mức thì còn ít thời gian trước
+  - server_time trả kèm để FE đếm ngược
+  - Lọc overdue=true chỉ trả alarm quá hạn
+  - readings trả đúng khoảng [first−60, last+60] phút
+  constraint: temp-zones
+  why_separate: Đồng hồ SLA 15 phút của alarm nhiệt là KPI chính (BR-HACCP-01); tính ở server để không
+    tin đồng hồ máy khách.
+- key: E08-12
+  parent: null
+  title: '[F008] RPC acknowledge_alarm: review lần đầu làm mốc SLA, outcome, mã lý do'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A08
+  - FR-F008-207
+  - BL173
+  - BL175
+  - SM-001
+  - SM-002
+  - US016
+  - SCR036
+  - PERM082
+  depends_on:
+  - E08-11
+  body: |+
+    **Mục tiêu:** qa xác nhận alarm với outcome INVESTIGATE hoặc NO_ACTION (bắt buộc reason_code và comment 1–500 ký tự khi NO_ACTION hoặc OTHER); chỉ lần review đầu ghi first_reviewed_at, reviewed_by, review_late; liên kết 逸脱 chuyển INVESTIGATING; ghi haccp_records ALARM_REVIEW (RECORDED hoặc LATE).
+
+    **Spec:** F008-A08, FR-F008-207, BL173, BL175, SM-001, SM-002, US016, SCR036, PERM082
+
+    **Ghi chú kỹ thuật:** NO_ACTION không bỏ qua việc đóng 逸脱: điền sẵn investigation_note từ comment.
+
+    **Phụ thuộc:** E08-11
+
+  acceptance:
+  - 'Review ở phút 16: review_late=true (SC-005)'
+  - 'Hai QA cùng bấm: một thành công, người sau 409 ALARM_ALREADY_REVIEWED kèm tên người đã review'
+  - NO_ACTION thiếu reason_code hoặc comment trả 422 REASON_REQUIRED/COMMENT_REQUIRED
+  - haccp_records ALARM_REVIEW được ghi trong cùng transaction
+  constraint: temp-zones
+  why_separate: Review đầu tiên là mốc SLA 15 phút (BL175); chỉ ghi một lần và không được ghi đè.
+- key: E08-13
+  parent: null
+  title: '[F008] RPC record_alarm_remeasure: 再測定 kết luận 再現/解消, cờ trễ, không đổi lô'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A21
+  - FR-F008-405
+  - BL189
+  - BL178
+  - ADR-0003
+  - US016
+  - SCR036
+  depends_on:
+  - E08-01
+  - E08-02
+  - E08-11
+  body: |+
+    **Mục tiêu:** QA nhập value_c, measured_at, method (HANDHELD/LOGGER); hệ thống làm tròn, so ngưỡng của version TEMP hiệu lực tại measured_at cho dải của alarm và tự kết luận RESOLVED hoặc REPRODUCED; ghi remeasure_* và remeasure_late nếu sau hạn SLA; mỗi alarm một lần.
+
+    **Phạm vi:** Chỉ alarm nguồn LOGGER/INBOUND/LOADING, kind TEMP_EXCURSION, 逸脱 chưa CLOSED; POD và ZONE_MISMATCH bị 422 REMEASURE_NOT_APPLICABLE. Không ghi vào temperature_readings và không đổi trạng thái lô ở mọi nhánh; RESOLVED chỉ gợi ý RELEASE ở SCR037.
+
+    **Spec:** F008-A21, FR-F008-405, BL189, BL178, ADR-0003, US016, SCR036
+
+    **Ghi chú kỹ thuật:** Khóa alarm FOR UPDATE (tầng 0); measured_at ∈ [first_exceed_at, now()+5 phút].
+
+    **Phụ thuộc:** E08-01, E08-02, E08-11
+
+  acceptance:
+  - CHILLED 5,0°C → RESOLVED, 5,05°C → REPRODUCED (làm tròn 5,1); lots.status vẫn quarantine ở cả hai
+    (SC-011)
+  - Ghi lần hai trả 409 ALARM_ALREADY_REMEASURED
+  - Giá trị ngoài −50…+60 trả 422 REMEASURE_VALUE_INVALID; thời điểm sai trả REMEASURE_TIME_INVALID
+  - Alarm POD trả 422 REMEASURE_NOT_APPLICABLE; 逸脱 đã đóng trả 409 DEVIATION_CLOSED
+  - Alarm còn OPEN không bị tính là đã review
+  constraint: temp-zones
+  why_separate: Quy trình FIG-010 (再測定 sau phát hiện) là yêu cầu nhiệt độ riêng, kết luận do hệ thống
+    tính theo ngưỡng chính sách và là điều kiện đóng 逸脱 nguồn LOGGER.
+- key: E08-14
+  parent: null
+  title: '[F008] AlarmSlaJob, KPI alarm review trễ và gửi email INT-002'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A09
+  - FR-F008-402
+  - BL173
+  - BL174
+  - INT-002
+  - US016
+  - S1-03
+  - F008-A04
+  - F008-A13
+  - F008-A15
+  depends_on:
+  - E08-11
+  - E08-12
+  body: "**Mục tiêu:** \n- Mỗi phút: alarm OPEN chưa sla_warned_at và còn ≤ alarm_sla_warn_remaining_minutes\
+    \ thì đặt sla_warned_at và xếp mail ALARM_SLA_WARNING tới qa; alarm OPEN quá due_at đặt sla_breached_at\
+    \ và xếp mail ALARM_SLA_BREACHED tới qa + warehouse_lead của khu.\n- Truy vấn/endpoint tính tỉ lệ\
+    \ = số alarm có review_late=true hoặc (OPEN và due_at < cuối kỳ) / tổng alarm sinh trong tháng (JST);\
+    \ cờ review_late giữ vĩnh viễn và đưa vào báo cáo quản lý.\n- Mẫu và hàng đợi email qua integration_jobs:\
+    \ 5 loại (ALARM_RAISED, ALARM_SLA_WARNING, ALARM_SLA_BREACHED, APPROVAL_REQUESTED, DEVIATION_CLOSED),\
+    \ retry 3 lần backoff 1/5/15 phút, thất bại cuối là FAILED hiển thị trên giám sát tích hợp.\n\n**Phạm\
+    \ vi:** \n- Mỗi alarm một lần mỗi loại (cột thời điểm làm cờ). Job chậm/không chạy không làm sai KPI\
+    \ vì review_late tính từ first_reviewed_at.\n- Không SMS (IF-MAIL-01); payload chỉ có alarm_no/deviation_no,\
+    \ khu, đỉnh, hạn SLA, đường dẫn màn, tên hiển thị.\n\n**Spec:** F008-A09, FR-F008-402, BL173, BL174,\
+    \ INT-002, US016, S1-03, F008-A04, F008-A13, F008-A15\n\n**Phụ thuộc:** E08-11; ngoài epic: E11 (scheduler,\
+    \ integration_jobs), E08-12, không; ngoài epic: E11 (mail relay\n\n"
+  acceptance:
+  - 'Alarm quá 15 phút: sla_breached_at đặt và đúng 1 mail BREACHED dù job chạy nhiều lần (SC-005)'
+  - Cảnh báo phát khi còn ≤10 phút, không phát lại
+  - Dừng job 20 phút rồi chạy lại vẫn đặt cờ và gửi mail đúng một lần
+  - Ghi integration_jobs cho mỗi mail; tháng có 200 alarm, 2 trễ cho 1,0%
+  - Alarm OPEN quá hạn tới cuối tháng được tính trễ; ranh giới tháng theo JST
+  - Mail lỗi được thử lại đúng 3 lần với backoff 1/5/15 phút
+  - Thất bại cuối hiện FAILED, không fail im lặng
+  - Payload không chứa dữ liệu cá nhân ngoài tên hiển thị
+  constraint: temp-zones
+  why_separate: Đồng hồ SLA 15 phút và leo thang là yêu cầu nhiệt độ riêng (FR-TEMP-03). KPI <1% là mục
+    tiêu SLA của alarm nhiệt (S1-03) nên cần phép tính được kiểm chứng riêng.
+- key: E08-15
+  parent: null
+  title: '[F008] API hồ sơ 逸脱: xem, điều tra/biện pháp/quyết định từng lô, 証跡'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  - constraint:expiry-rules
+  spec_refs:
+  - F008-A10
+  - FR-F008-208
+  - FR-F008-209
+  - US017
+  - SCR037
+  - PERM083
+  - F008-A11
+  - FR-F008-210
+  - BL177
+  - BL179
+  - SM-002
+  - F008-A12
+  - BL181
+  - table:deviation_evidence
+  depends_on:
+  - E08-10
+  body: "**Mục tiêu:** \n- Danh sách lọc status/source/severity/lot_no/ngày và chi tiết gồm alarm, lots\
+    \ (impact, status_now, decision, blocked_by_other_deviation), evidence, close_checklist 6 mục (+remeasure_recorded\
+    \ cho nguồn LOGGER), approval, history từ audit_log, permissions tính ở server.\n- Lưu investigation_note\
+    \ (≤4000), corrective_action (≤4000), rationale (≤2000; ≥10 khi đề xuất đóng), lot_decisions[] RELEASE/SCRAP\
+    \ chỉ cho lô ON_HAND; lần sửa đầu OPEN→INVESTIGATING; cảnh báo USE_BY_EXPIRED (không chặn) khi RELEASE\
+    \ lô 消費期限 đã quá hạn.\n- Tải 証跡 PDF/JPEG/PNG/CSV/XLSX ≤20MB, tính SHA-256, lưu S3 deviation-evidence/{id}/{sha}.{ext},\
+    \ insert file_objects + deviation_evidence; cùng hash trong cùng hồ sơ trả bản cũ; không có API xóa\
+    \ (đính kèm sai dùng superseded_by).\n\n**Phạm vi:** \n- Chỉ khi OPEN/INVESTIGATING; lô SHIPPED không\
+    \ có quyết định tồn. Quyết định lưu nháp, chưa đổi trạng thái lô.\n\n**Spec:** F008-A10, FR-F008-208,\
+    \ FR-F008-209, US017, SCR037, PERM083, F008-A11, FR-F008-210, BL177, BL179, SM-002, F008-A12, BL181,\
+    \ table:deviation_evidence\n\n**Phụ thuộc:** E08-10; ngoài epic: E14 (file_objects, deviation_evidence),\
+    \ E11 (S3)\n\n"
+  acceptance:
+  - permissions.can_decide=false cho người mở/review/đề xuất; history khớp audit_log theo entity deviations/{id}
+  - Chi tiết hiển thị nhiều lô mỗi hồ sơ; auditor và warehouse_lead chỉ đọc
+  - row_version lệch trả 409 STALE_VERSION; hồ sơ PENDING_CLOSE/CLOSED trả 409 DEVIATION_NOT_EDITABLE
+  - Chọn quyết định cho lô SHIPPED trả 422 INVALID_DECISION
+  - RELEASE lô 消費期限 quá hạn trả warnings USE_BY_EXPIRED nhưng lưu được
+  - File 21MB trả 413 EVIDENCE_TOO_LARGE; định dạng .exe trả 415 EVIDENCE_TYPE
+  - Cùng file hai lần trả cùng id; hồ sơ CLOSED không nhận thêm
+  - Hash lưu là hash nội dung thật (không phải hash giả như prototype)
+  constraint: expiry-rules
+  why_separate: Cảnh báo 消費期限 khi thả lô là bẫy nghiệp vụ (chỉ 消費期限 là hard stop, lô thả ra vẫn bị F004
+    chặn phân bổ).
+- key: E08-16
+  parent: null
+  title: '[F008] Đề xuất đóng và rút đề xuất: kiểm checklist BL178, tạo approvals'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A13
+  - F008-A14
+  - FR-F008-209
+  - BL177
+  - BL178
+  - BL179
+  - BL189
+  - SM-002
+  - US017
+  - SCR037
+  - PERM084
+  depends_on:
+  - E08-15
+  - E08-13
+  - E08-14
+  body: |+
+    **Mục tiêu:** close-request kiểm đủ: 調査内容, 是正処置, 判断理由, quyết định mọi lô ON_HAND, ≥1 証跡, alarm đã review và (nguồn LOGGER) có 再測定; thiếu thì 422 DEVIATION_CLOSE_INCOMPLETE liệt kê key thiếu; close_kind NO_LOT_ACTION chỉ khi không có lô ON_HAND; tạo approvals DEVIATION_CLOSE, PENDING_CLOSE, mail APPROVAL_REQUESTED. withdraw đưa về INVESTIGATING.
+
+    **Spec:** F008-A13, F008-A14, FR-F008-209, BL177, BL178, BL179, BL189, SM-002, US017, SCR037, PERM084
+
+    **Phụ thuộc:** E08-15, E08-13, E08-14
+
+  acceptance:
+  - Thiếu từng mục checklist trả 422 đúng key (SC-006)
+  - 'Alarm LOGGER chưa 再測定: thiếu remeasure_recorded (SC-011)'
+  - NO_LOT_ACTION khi còn lô ON_HAND bị 422 INVALID_DECISION
+  - Chỉ người đề xuất rút được; approval thành CANCELLED
+  constraint: temp-zones
+  why_separate: Điều kiện đóng 逸脱 gồm đủ hồ sơ nhiệt độ và 再測定; sai điều kiện làm lô thoát cách ly sai.
+- key: E08-17
+  parent: null
+  title: '[F008] RPC decide_deviation_close: maker-checker, REJECT trả về INVESTIGATING'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A15
+  - FR-F008-211
+  - FR-F008-403
+  - FR-F008-602
+  - BL180
+  - SM-002
+  - US182
+  - SCR037
+  - PERM084
+  depends_on:
+  - E08-16
+  body: |+
+    **Mục tiêu:** approver (khác người mở, người review alarm, người đề xuất) duyệt hoặc từ chối: kiểm maker ≠ checker (403 SAME_ACTOR_NOT_ALLOWED), REJECT (comment 1–500) đưa hồ sơ về INVESTIGATING và lưu last_reject_comment; APPROVE chuyển sang bước đổi trạng thái lô.
+
+    **Spec:** F008-A15, FR-F008-211, FR-F008-403, FR-F008-602, BL180, SM-002, US182, SCR037, PERM084
+
+    **Ghi chú kỹ thuật:** Khóa approvals/deviations tầng 0 rồi lô theo id (ADR-0003 §2.7); trạng thái 409 DEVIATION_NOT_PENDING nếu không PENDING_CLOSE.
+
+    **Phụ thuộc:** E08-16
+
+  acceptance:
+  - Người đề xuất có role approver tự duyệt bị 403 SAME_ACTOR_NOT_ALLOWED (SC-007)
+  - REJECT thiếu comment bị 422 COMMENT_REQUIRED
+  - Hồ sơ không ở PENDING_CLOSE trả 409 DEVIATION_NOT_PENDING
+  - Gọi thẳng RPC cũng áp maker ≠ checker
+  constraint: temp-zones
+  why_separate: Duyệt đóng 逸脱 là maker-checker và quyết định thả/hủy lô theo chính sách nhiệt độ.
+- key: E08-18
+  parent: null
+  title: '[F008] Áp quyết định lô khi APPROVE và hoàn tất đóng 逸脱'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - F008-A15
+  - FR-F008-403
+  - BL179
+  - BL180
+  - SM-002
+  - SM-001
+  - ADR-0003
+  - US182
+  - BL177
+  depends_on:
+  - E08-17
+  body: "**Mục tiêu:** \n- APPROVE: với mỗi lô ON_HAND, chặn thả nếu còn liên kết 逸脱 khác chưa CLOSED\
+    \ (409 LOT_BLOCKED_BY_OTHER_DEVIATION); gọi F003 theo nhóm quyết định với mảng lot_ids (quarantine→hold→available\
+    \ hoặc →scrapped, actor=approver, approval_id, deviation_id, reason=rationale; lô đã hold bỏ bước\
+    \ đầu); F003 từ chối thì rollback hết.\n- Sau khi lô đổi: deviations CLOSED với decision RELEASE/SCRAP/MIXED/NO_LOT_ACTION,\
+    \ closed_by=approver, alarm liên kết CLOSED, approvals APPROVED, audit_log, xếp mail DEVIATION_CLOSED\
+    \ cho người đề xuất; CLOSED không mở lại (hồ sơ mới dùng linked_deviation_id).\n\n**Spec:** F008-A15,\
+    \ FR-F008-403, BL179, BL180, SM-002, SM-001, ADR-0003, US182, BL177\n\n**Phụ thuộc:** E08-17; ngoài\
+    \ epic: E03 (F003 lot_status_transitions)\n\n"
+  acceptance:
+  - 1 RELEASE + 1 SCRAP cho 4 sự kiện lot_events cùng deviation_id, decision=MIXED (SC-008)
+  - 'F003 lỗi giữa chừng: không lô nào đổi, hồ sơ vẫn PENDING_CLOSE'
+  - Lô còn bị hồ sơ khác giữ không được RELEASE
+  - Không gọi F003 lặp từng lô (kiểm bằng số lần gọi)
+  - Hồ sơ CLOSED không sửa/mở lại được
+  - alarm chuyển ACKNOWLEDGED→CLOSED theo SM-001
+  - Người đề xuất nhận mail đóng
+  - audit_log ghi người duyệt và quyết định
+  constraint: temp-zones
+  why_separate: Đây là nơi trạng thái lô thay đổi theo kết luận nhiệt độ và có rủi ro deadlock/rollback
+    nên cần test riêng. Vòng đời đóng 逸脱 theo BL177 là điều kiện KPI HACCP.
+- key: E08-19
+  parent: null
+  title: '[F008] ALG-004 khoảng thiếu reading và hàng đợi thiếu ghi chép (A16, A17)'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A04
+  - F008-A18
+  - ALG-004
+  - BL182
+  - BL183
+  - FR-F008-004
+  - FR-F008-404
+  - F008-A16
+  - F008-A17
+  - US181
+  - SCR038
+  - PERM086
+  depends_on:
+  - E08-02
+  body: "**Mục tiêu:** \n- Ô kỳ vọng mỗi 15 phút căn :00/:15/:30/:45 JST trong hiệu lực thiết bị; reading\
+    \ lấp ô gần nhất nếu lệch ≤7 phút; ô trống liên tiếp gộp thành một mục LOGGER_SLOT MISSING; mục MISSING\
+    \ nay đủ reading chuyển DATA_ARRIVED (không RESOLVED).\n- Hàng đợi lọc status/record_type/zone/ngày;\
+    \ resolve với resolution SUPPLEMENTED/DATA_ARRIVED_CONFIRMED/NOT_APPLICABLE: note 1–1000 ký tự bắt\
+    \ buộc, NOT_APPLICABLE cần ≥1 file, DATA_ARRIVED_CONFIRMED chỉ khi trạng thái DATA_ARRIVED; không\
+    \ có đường tự động sang RESOLVED.\n\n**Spec:** F008-A04, F008-A18, ALG-004, BL182, BL183, FR-F008-004,\
+    \ FR-F008-404, F008-A16, F008-A17, US181, SCR038, PERM086\n\n**Ghi chú kỹ thuật:** \n- Dùng chung\
+    \ cho preview (mô phỏng), commit và job A18; unique (record_type, logger_code, slot_from) để idempotent.\n\
+    \n**Phụ thuộc:** E08-02\n\n"
+  acceptance:
+  - Khoảng 3 ô trống thành một mục missing_slots=3
+  - 'Reading muộn lấp khoảng: mục sang DATA_ARRIVED, không tự RESOLVED (SC-009)'
+  - Ô ngoài hiệu lực thiết bị không phát sinh mục
+  - Chạy lại không tạo mục trùng
+  - Thiếu note trả 422 NOTE_REQUIRED; NOT_APPLICABLE không file trả 422 EVIDENCE_REQUIRED
+  - Mục MISSING chọn DATA_ARRIVED_CONFIRMED trả 409 HACCP_ITEM_STATE
+  - warehouse_lead xử lý được mục SANITATION/VISITOR, không xử lý LOGGER_SLOT
+  - Mục lưu resolved_by, resolved_at, resolution
+  constraint: none
+- key: E08-20
+  parent: null
+  title: '[F008] HaccpDailyGapJob 06:00 JST và dataset HACCP tháng (A19)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A18
+  - FR-F008-004
+  - BL182
+  - BL184
+  - ALG-004
+  - F008-A19
+  - BL185
+  - US181
+  - FT10-04
+  depends_on:
+  - E08-19
+  - E08-14
+  - E08-15
+  body: "**Mục tiêu:** \n- Job 06:00 JST chạy ALG-004 cho ngày hôm trước (00:00–23:45) trên mọi logger\
+    \ hiệu lực, sinh mục thiếu cả ngày với logger không có reading nào, và mục kỳ vọng DAILY_SUPERVISOR_REVIEW\
+    \ nếu chưa ghi.\n- Trả JSON một tháng: tóm tắt reading theo logger × ngày (min/max/avg, số reading,\
+    \ số ô thiếu), danh sách alarm, 逸脱 (nguồn, quyết định, người duyệt, hash 証跡), mục thiếu ghi chép,\
+    \ bản ghi vệ sinh/khách/tài xế, review ngày/tháng, unresolved_count và danh sách rule_versions dùng\
+    \ trong tháng.\n\n**Phạm vi:** \n- Xuất được khi còn mục chưa xử lý (unresolved_count>0 in trang đầu);\
+    \ chỉ chốt khi có MONTHLY_MANAGER_REVIEW RECORDED. PDF/CSV và manifest do F010 (E10).\n\n**Spec:**\
+    \ F008-A18, FR-F008-004, BL182, BL184, ALG-004, F008-A19, BL185, US181, FT10-04\n\n**Phụ thuộc:**\
+    \ E08-19; ngoài epic: E11 (scheduler), E08-19, E08-14, E08-15; ngoài epic: E10 (F010 dựng gói)\n\n"
+  acceptance:
+  - Logger không có reading cả ngày sinh mục thiếu cả ngày (BL184)
+  - Chạy hai lần không tạo trùng
+  - Có mục DAILY_SUPERVISOR_REVIEW thiếu khi chưa có review
+  - Lịch HACCP_DAILY_JOB_CRON đúng múi giờ Asia/Tokyo
+  - Truy vấn 1 tháng dữ liệu mục tiêu ≤30 giây
+  - Còn mục chưa xử lý vẫn xuất kèm unresolved_count
+  - Chưa có MONTHLY_MANAGER_REVIEW thì không đánh dấu chốt
+  - Role manager/auditor/qa đọc được, role khác 403
+  constraint: none
+- key: E08-21
+  parent: null
+  title: '[F008] [INFERRED] API ghi sổ vệ sinh/khách thăm/tài xế (FORM-HACCP-01) vào haccp_records'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - feature:F008
+  spec_refs:
+  - FT08-06
+  - BL182
+  - FORM-HACCP-01
+  - BR-HACCP-01
+  - SCR038
+  - PERM085
+  depends_on:
+  - E08-19
+  body: |+
+    **Mục tiêu:** Cho warehouse_lead/qa ghi bản ghi SANITATION_SHIFT, VISITOR_VISIT, DRIVER_VISIT, MOVEMENT_CHECK vào haccp_records.payload theo FORM-HACCP-01.
+
+    **Phạm vi:** Spec F008 chỉ có API xử lý mục thiếu (A16/A17), chưa có endpoint tạo bản ghi dù FT08-06 là P0 R1.0; endpoint và trường payload do issue này đề xuất và cần BrSE xác nhận (xem gap).
+
+    **Spec:** FT08-06, BL182, FORM-HACCP-01, BR-HACCP-01, SCR038, PERM085
+
+    **Phụ thuộc:** E08-19; ngoài epic: E14 (haccp_records)
+
+  acceptance:
+  - Bản ghi vệ sinh theo ca lưu được và gỡ mục thiếu tương ứng
+  - Bản ghi khách thăm có payload theo FORM-HACCP-01 và không chứa thông tin cá nhân quá mức
+  - Bản ghi đã lưu không sửa được (append-only)
+  - Role ngoài qa/warehouse_lead bị 403
+  constraint: none
+- key: E08-22
+  parent: null
+  title: '[F008] Áp ma trận quyền F008, phạm vi khu của warehouse_lead, RLS, audit, idempotency'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - feature:F008
+  spec_refs:
+  - F008-A00
+  - FR-F008-601
+  - FR-F008-603
+  - PERM080
+  - PERM081
+  - PERM082
+  - PERM083
+  - PERM084
+  - PERM085
+  depends_on: []
+  body: |+
+    **Mục tiêu:** Mọi API F008 yêu cầu phiên OIDC, kiểm role theo ma trận A0 (qa, warehouse_lead khu mình, approver, auditor, manager, it_admin chỉ đọc giám sát), ghi audit_log đủ trường, lưu idempotency_keys 24h và dùng row_version.
+
+    **Spec:** F008-A00, FR-F008-601, FR-F008-603, PERM080, PERM081, PERM082, PERM083, PERM084, PERM085
+
+    **Phụ thuộc:** không; ngoài epic: E01 (OIDC, user_roles)
+
+  acceptance:
+  - Mỗi ô của ma trận quyền có test
+  - warehouse_lead không thấy alarm khu khác
+  - Token hết hạn trả 401
+  - audit_log ghi actor, role, entity, correlation_id, không ghi nội dung file
+  constraint: none
+- key: E08-23
+  parent: null
+  title: '[F008] Màn SCR035 import CSV logger: upload, preview, xác nhận, lịch sử'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F008
+  spec_refs:
+  - SCR035
+  - F008-A01
+  - F008-A04
+  - US015
+  - F008-A02
+  - F008-A03
+  - FR-F008-201
+  - FR-F008-203
+  - F008-A05
+  - FR-F008-204
+  depends_on:
+  - E08-06
+  - E08-07
+  body: "**Mục tiêu:** \n- Màn hình QA/trưởng ca nhập CSV. Cha gom 2 sub-issue.\n- E01–E13, E16: chọn\
+    \ file kéo thả, múi giờ, profile, ghi chú; hiển thị banner 取込可能/警告あり/却下, thông tin file (SHA-256 rút\
+    \ gọn), thiết bị và kỳ, 6 thẻ đếm, alarm dự kiến, khoảng thiếu, bảng lỗi phân trang, tải CSV lỗi,\
+    \ đếm ngược 30 phút theo server_time.\n- E14–E20: nút 取込確定 (khóa khi không có dòng nhập được hoặc\
+    \ preview hết hạn; xác nhận khi có lỗi dòng), 取消, bộ lọc lịch sử (≤93 ngày), bảng 取込履歴 và link mở\
+    \ lại, toast MSG-035-10.\n\n**Spec:** SCR035, F008-A01, F008-A04, US015, F008-A02, F008-A03, FR-F008-201,\
+    \ FR-F008-203, F008-A05, FR-F008-204\n\n**Phụ thuộc:** không, E08-06, E08-07\n\n"
+  acceptance:
+  - 2 sub-issue hoàn tất
+  - Mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - Các sub-issue ghép lại chạy được end-to-end theo phạm vi của issue cha
+  - Hiển thị đúng MSG-035-01…06 cho từng lỗi file; file trùng hiện số 取込番号 cũ
+  - Đếm ngược theo server_time, hết hạn khóa nút xác nhận
+  - Bảng lỗi 50 dòng/trang đúng row_no
+  - Nút xác nhận khóa khi 取込対象+重複=0; lọc quá 93 ngày hiện MSG-035-14
+  - Toast hiện số alarm và khoảng thiếu; mở lại import cũ hiển thị đúng chi tiết
+  constraint: none
+- key: E08-24
+  parent: null
+  title: '[F008] Màn SCR036 hàng đợi alarm: SLA, 確認 và 再測定'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - SCR036
+  - F008-A07
+  - F008-A08
+  - F008-A21
+  - US016
+  - FR-F008-205
+  - FR-F008-206
+  - FR-F008-207
+  - BL173
+  - BL175
+  - FR-F008-405
+  - BL189
+  depends_on:
+  - E08-11
+  - E08-12
+  - E08-13
+  body: "**Mục tiêu:** \n- Màn hình QA xử lý alarm trong 15 phút. Cha gom 2 sub-issue.\n- E01–E20: bộ\
+    \ lọc, bộ đếm 未確認/SLA超過, bảng alarm với badge ◆▲● và đồng hồ 「残り 12:31」/「⚠ 残り 03:10」/「⏱ 超過 +04:22」,\
+    \ panel chi tiết excursion, bảng reading ±1 giờ (▲ vượt ngưỡng), lô ảnh hưởng, dialog 確認 (判定, 理由,\
+    \ コメント), poll 30 giây đồng bộ server_time.\n- E21–E27: nút 再測定 (chỉ qa, alarm đủ điều kiện), nhập\
+    \ giá trị °C, thời điểm đo, phương pháp, ghi chú; hiển thị kết quả hệ thống kết luận (再現 đỏ / 解消 xanh)\
+    \ kèm giá trị đã làm tròn, ngưỡng và version; không có ô cho người dùng tự chọn kết quả.\n\n**Spec:**\
+    \ SCR036, F008-A07, F008-A08, F008-A21, US016, FR-F008-205, FR-F008-206, FR-F008-207, BL173, BL175,\
+    \ FR-F008-405, BL189\n\n**Phụ thuộc:** không, E08-11, E08-12, E08-13\n\n"
+  acceptance:
+  - 2 sub-issue hoàn tất; mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - Các sub-issue ghép lại chạy được end-to-end theo phạm vi của issue cha
+  - Đồng hồ đếm từ server_time, không từ đồng hồ máy
+  - Chuyển quá hạn thông báo MSG-036-02 (live region)
+  - 対応不要 thiếu lý do hiện MSG-036-03; alarm đã review bởi người khác hiện MSG-036-05
+  - Giá trị/thời điểm sai hiện MSG-036-10/011 từ server
+  - Alarm đã đo lại hiện MSG-036-13; alarm POD không hiện nút
+  - Kết luận hiện ngưỡng và version dùng
+  constraint: temp-zones
+  why_separate: 'Màn hình SLA 15 phút và 再測定 của alarm nhiệt. Hiển thị SLA 15 phút của alarm nhiệt cho
+    đúng người và đúng thời điểm. Đo lại FIG-010: kết luận phải do hệ thống tính theo ngưỡng chính sách.'
+- key: E08-25
+  parent: null
+  title: '[F008] Màn SCR037 hồ sơ 逸脱: nguồn, lô, quyết định, điều tra'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - SCR037
+  - F008-A10
+  - F008-A11
+  - F008-A12
+  - F008-A13
+  - F008-A14
+  - F008-A15
+  - US017
+  - US182
+  - FR-F008-208
+  - FR-F008-210
+  - BL177
+  - BL179
+  depends_on:
+  - E08-15
+  body: "**Mục tiêu:** \n- Màn hình điều tra và duyệt đóng 逸脱. Cha gom 3 sub-issue.\n- E01–E10, E19–E21:\
+    \ khối phát sinh theo nguồn, bảng lô (影響区分, 状態, 在庫, 期限, 処置, 他ケース), chọn 解除/廃棄 cho lô 在庫, 調査内容/是正処置/判断理由,\
+    \ 保存 nháp, lịch sử, liên kết; cảnh báo MSG-037-18 khi 解除 lô 消費期限 đã quá hạn.\n\n**Spec:** SCR037,\
+    \ F008-A10, F008-A11, F008-A12, F008-A13, F008-A14, F008-A15, US017, US182, FR-F008-208, FR-F008-210,\
+    \ BL177, BL179\n\n**Phụ thuộc:** không, E08-15\n\n"
+  acceptance:
+  - 3 sub-issue hoàn tất
+  - Mọi sub-issue đã đóng và kiểm thử của chúng xanh trên nhánh chính
+  - Các sub-issue ghép lại chạy được end-to-end theo phạm vi của issue cha
+  - Lô 出荷済 không có ô quyết định
+  - Chọn 解除 cho lô quá 消費期限 hiện cảnh báo nhưng vẫn lưu
+  - Lô bị hồ sơ khác giữ hiện link MSG-037-08
+  - Hồ sơ 完了 chuyển chỉ đọc
+  constraint: temp-zones
+  why_separate: Màn hình quyết định thả/hủy lô theo kết luận nhiệt độ. Cảnh báo 消費期限 khi thả lô là bẫy
+    nghiệp vụ nên hiển thị cần test riêng.
+- key: E08-26
+  parent: null
+  title: '[F008] SCR037: 証跡, checklist 6 mục, クローズ申請/承認/差戻し'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - SCR037
+  - F008-A12
+  - F008-A13
+  - F008-A14
+  - BL178
+  - BL181
+  - BL189
+  - F008-A15
+  - FR-F008-211
+  - BL180
+  - US182
+  depends_on:
+  - E08-15
+  - E08-16
+  - E08-18
+  body: "**Mục tiêu:** \n- E11–E15: danh sách 証跡 (tên, SHA-256 rút gọn), thêm file ≤20MB, checklist ✓/✕\
+    \ (thêm 再測定 cho nguồn LOGGER), nút クローズ申請 khóa khi còn ✕ kèm chọn ロット処置あり/ロット対象外, 取り下げ.\n- E02, E16–E18:\
+    \ tóm tắt trước khi duyệt (n lô 解除, m lô 廃棄, đường 隔離→保留→出荷可/廃棄), nút 承認 và 差戻し (lý do 1–500), banner\
+    \ 差戻し理由; nút ẩn với người mở/review/đề xuất.\n\n**Spec:** SCR037, F008-A12, F008-A13, F008-A14, BL178,\
+    \ BL181, BL189, F008-A15, FR-F008-211, BL180, US182\n\n**Phụ thuộc:** E08-15, E08-16, E08-18\n\n"
+  acceptance:
+  - 'Thiếu 再測定 nguồn LOGGER: mục ✕ và nút khóa'
+  - Server 422 DEVIATION_CLOSE_INCOMPLETE hiển thị đúng mục thiếu
+  - File sai loại/quá dung lượng hiện MSG-037-10/011
+  - Chỉ người đề xuất thấy 取り下げ
+  - Người đề xuất không thấy nút duyệt
+  - 差戻し thiếu lý do bị chặn MSG-037-17
+  - Lô bị hồ sơ khác giữ hiện lỗi MSG-037-08 khi duyệt
+  - Sau 承認 hồ sơ chỉ đọc
+  constraint: temp-zones
+  why_separate: Hiển thị điều kiện đóng (gồm 再測定) cho hồ sơ nhiệt độ. Giao diện maker-checker của việc
+    thả/hủy lô theo kết luận nhiệt độ.
+- key: E08-27
+  parent: null
+  title: '[F008] [INFERRED] Màn SCR038 hàng đợi thiếu ghi chép HACCP và sổ vệ sinh/khách'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - feature:F008
+  spec_refs:
+  - SCR038
+  - F008-A16
+  - F008-A17
+  - FT08-05
+  - FT08-06
+  - US181
+  - BL183
+  depends_on:
+  - E08-19
+  - E08-21
+  body: |+
+    **Mục tiêu:** Màn hình PC/handheld hiển thị hàng đợi mục thiếu (MISSING/DATA_ARRIVED), xử lý từng mục kèm note/file, và form ghi vệ sinh/khách thăm/tài xế.
+
+    **Phạm vi:** Chưa có spec màn riêng cho SCR038 (chỉ dòng trong screen-list); issue này theo A16/A17 và cần BrSE/DESIGN bổ sung wireframe (xem gap).
+
+    **Spec:** SCR038, F008-A16, F008-A17, FT08-05, FT08-06, US181, BL183
+
+    **Phụ thuộc:** E08-19, E08-21; ngoài epic: DESIGN (wireframe SCR038)
+
+  acceptance:
+  - Mục DATA_ARRIVED hiển thị riêng và cần xác nhận tay
+  - Resolve thiếu note/file hiện lỗi đúng mã
+  - Role chỉ đọc không thấy nút xử lý
+  - Hiển thị được trên handheld
+  constraint: none
+- key: E08-28
+  parent: null
+  title: '[F008] Test hiệu năng import: file 200.000 dòng preview và commit ≤60 giây'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - feature:F008
+  spec_refs:
+  - F008-A01
+  - F008-A04
+  - SC-010
+  - BL161
+  - NFR-PERF-01
+  depends_on:
+  - E08-07
+  body: |+
+    **Mục tiêu:** Bộ test tải với file 200.000 dòng, đo preview và commit, kiểm không có bảng tạm tồn dư và bộ nhớ ổn định.
+
+    **Spec:** F008-A01, F008-A04, SC-010, BL161, NFR-PERF-01
+
+    **Phụ thuộc:** E08-07; ngoài epic: E15
+
+  acceptance:
+  - Preview ≤60 giây và commit ≤60 giây trên cấu hình CI chuẩn
+  - Bộ nhớ tiến trình không vượt ngưỡng đặt trước
+  - Kết quả ghi lại làm đường cơ sở
+  - Báo cáo nêu rõ nếu chọn staging table thay vì parse lại
+  constraint: none
+- key: E08-29
+  parent: null
+  title: '[F008] Kịch bản nghiệm thu US015–US017, US181–US182 và test ngưỡng nhiệt 3 dải'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - feature:F008
+  - constraint:temp-zones
+  spec_refs:
+  - US015
+  - US016
+  - US017
+  - US181
+  - US182
+  - SC-001
+  - SC-003
+  - SC-004
+  - SC-005
+  - SC-008
+  - SC-011
+  - ACC-TEMP-01
+  depends_on:
+  - E08-26
+  - E08-14
+  - E08-20
+  - E08-07
+  - E08-18
+  body: |+
+    **Mục tiêu:** Bộ test API/E2E cho các Acceptance Scenario F008 và bảng biên 3 dải nhiệt AMBIENT/CHILLED/FROZEN qua cả đường logger, nhập, bốc xếp, POD.
+
+    **Spec:** US015, US016, US017, US181, US182, SC-001, SC-003, SC-004, SC-005, SC-008, SC-011, ACC-TEMP-01
+
+    **Phụ thuộc:** E08-26, E08-14, E08-20, E08-07, E08-18; ngoài epic: E15 (UAT)
+
+  acceptance:
+  - Mỗi Acceptance Scenario có test và xanh
+  - Test biên 5.0/5.04/5.05 và −18.0/−17.95/−17.94 chạy qua đường logger và đường hàm nhập (A6)
+  - Test rollback F003 giữa chừng khi APPROVE
+  - Báo cáo ánh xạ test ↔ mã BL
+  constraint: temp-zones
+  why_separate: Nghiệm thu ngưỡng nhiệt chính sách ở mọi đường vào (ACC-TEMP-01).
+unmapped:
+- spec: F008 BL186 lưu 3 năm, legal hold, job purge theo tháng (file LOGGER_CSV, phân vùng temperature_readings)
+  reason: 'Thực thi purge thuộc F012/R1.1 (ADR-0009 §5: thiết kế chi tiết R1.1); cột retention_until/legal_hold
+    và phân vùng là schema thuộc E14. E08 chỉ ghi phụ thuộc.'
+- spec: F008 A19 dựng PDF/CSV gói HACCP tháng và manifest SHA-256 (SCR044)
+  reason: Thuộc F010 (E10); E08 chỉ cung cấp bộ dữ liệu (issue haccp_month).
+- spec: F008 kết nối logger live/IoT (OP-1), SMS (IF-MAIL-01)
+  reason: Ngoài phạm vi R1.0 (ADR-0010, K6).
+- spec: 'F008 Tạo bảng/cột/index/trigger: devices, logger_imports, logger_import_row_errors, temperature_readings
+    (phân vùng), temperature_alarms, deviations, deviation_lots, deviation_evidence, haccp_records, file_objects
+    (GAP-016, 038, 039, 040, 041)'
+  reason: Schema migration thuộc epic E14; các issue E08 ghi phụ thuộc E14.
+- spec: F008 Gọi raise_deviation từ F002/F005/F006 và gọi F003 change_lot_status
+  reason: Thuộc E02/E05/E06/E03; E08 chỉ cung cấp hàm và test hợp đồng.
+- spec: F008 Màn hình master logger (SC-?, nhóm master F001)
+  reason: Thuộc nhóm màn master của E01; E08 chỉ làm API A20.

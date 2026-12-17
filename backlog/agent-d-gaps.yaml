@@ -1,0 +1,166 @@
+gaps:
+- spec: F010 FT10-03 audit evidence export
+  gap: Không có định nghĩa nội dung, tham số, định dạng và cấu trúc thư mục của gói audit; chỉ có tên (FR-RPT-02) và manifest SHA-256. Không viết được tiêu chí chấp nhận về "gói gồm những gì".
+  evidence: LAB-4/specs/system/architecture.md:279, generated/feature-list.md:256
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Chốt nội dung, tham số và schema CSV của gói audit evidence export (audit_log nào, phạm vi đối tượng, khoảng ngày)". Giả định tạm trong E10: audit_log + approvals + lot_events lọc theo khoảng ngày và entity_type.'
+- spec: F010 FT10-04 gói HACCP tháng (PDF)
+  gap: FORM-HACCP-01 và bố cục PDF gói HACCP không có trong spec; A19 của F008 chỉ cấp JSON. E10-09 phải tự giả định bố cục.
+  evidence: LAB-4/specs/features/F008-temperature-haccp/technical-spec.md:437-446
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Khách hàng A cung cấp mẫu hồ sơ HACCP tháng (PDF/CSV) hiện đang dùng". Tạm dùng bố cục: trang đầu tóm tắt + bảng theo logger × ngày.'
+- spec: F010 module reporting "chỉ đọc"
+  gap: Architecture/ADR-0001 nói reporting chỉ đọc (D8) nhưng audit export tạo integration_jobs, file_objects và audit_log EXPORT (ghi dữ liệu).
+  evidence: LAB-4/specs/system/architecture.md:78, decisions/ADR-0001-modular-monolith-nextjs.md (quy tắc ranh giới)
+  handling: assumption
+  proposal: 'Coi job/file/audit là dữ liệu kỹ thuật, không phải trạng thái nghiệp vụ. Ghi rõ vào ADR-0001: reporting được ghi integration_jobs/file_objects/audit_log, không ghi bảng nghiệp vụ.'
+- spec: F011 integration_jobs (DD §8.6 vs ADR-0010 §2.1)
+  gap: 'Hai nguồn đặt tên khác nhau: ADR-0010 dùng kind ERP_ORDERS_IN/ERP_INVENTORY_OUT/LOGGER_CSV/MAIL/MAP_BATCH và status RECEIVED→VALIDATING→LOADED; data-dictionary dùng interface ERP_ORDER_IN/ERP_SHIPMENT_OUT/…/MAP_MATRIX và status QUEUED/RUNNING/SUCCEEDED. Không có giá trị cho logger và cho file inbound-YYYYMMDD.'
+  evidence: LAB-4/specs/decisions/ADR-0010-batch-file-integrations-checksum-idempotency.md:30; LAB-4/specs/database/data-dictionary.md:1288-1296
+  handling: fix-design
+  proposal: Chọn data-dictionary làm nguồn (cột status đã có RETRYING), thêm interface ERP_INVENTORY_OUT hoặc đổi tên ERP_SHIPMENT_OUT, thêm ERP_INBOUND_IN và LOGGER_CSV; cập nhật ADR-0010. E14-10 và E11-02 làm theo kết luận.
+- spec: F011 inbound-YYYYMMDD.csv
+  gap: 'File ERP → Product B về nhập hàng không có đích nạp ở R1.0: lịch hẹn nhập (FT02-01, SCR011) là R1.1 và không có bảng appointment trong data-dictionary.'
+  evidence: LAB-4/specs/system/architecture.md:266, generated/feature-list.md:80
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "File inbound từ ERP dùng để làm gì ở R1.0 (đối chiếu phiếu nhập? chỉ lưu?)". E11-07 tạm dừng ở bước nhận/kiểm file, đích nạp để trống.'
+- spec: F011 inventory-result-YYYYMMDD.csv
+  gap: Nội dung file và hướng gửi hoàn toàn [Q]; enum ERP_SHIPMENT_OUT gợi ý "kết quả giao" trong khi tên file là "inventory-result" (tồn/xuất). Không viết được tiêu chí khớp dữ liệu.
+  evidence: LAB-4/specs/system/architecture.md:267, database/data-dictionary.md:1288
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Chốt cột và ý nghĩa inventory-result (tồn theo SKU–lô hay kết quả giao) với Khách hàng A cùng Q18". Tạm giả định SKU–lô tồn/xuất theo ngày.'
+- spec: F011 FT11-03 archive
+  gap: 'Hai nguồn mâu thuẫn: architecture vẽ "Kho archive" là hệ thống ngoài; ADR-0002 nói bucket S3 Object Lock trong tài khoản khách. Ảnh hưởng giao thức, xác thực và test.'
+  evidence: LAB-4/specs/system/architecture.md:41,248; LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md:35
+  handling: clarify-issue
+  proposal: 'Đã có issue E11-13 làm rõ. Giả định tạm: S3 bucket archive trong tài khoản khách.'
+- spec: F011 logger CSV vs F008 A1
+  gap: ADR-0010 nói import logger đi qua integration_jobs và SCR046; F008 technical-spec A1 chỉ dùng file_objects/logger_imports/logger_import_row_errors, không có integration_jobs.
+  evidence: LAB-4/specs/decisions/ADR-0010-batch-file-integrations-checksum-idempotency.md:36; LAB-4/specs/features/F008-temperature-haccp/technical-spec.md:50,60
+  handling: fix-design
+  proposal: Giữ logger_imports làm bản ghi job thực của logger; SCR046 đọc qua view hợp nhất (E11-24). Ghi vào ADR-0010 và technical-spec F008 để hai nơi không lệch.
+- spec: F011 FT11-02 / F012 user provisioning
+  gap: Spec chỉ nói user chưa có role → 403, không tự cấp role; không nêu cách it_admin gán role cho người chưa từng đăng nhập (chưa biết oidc_subject). Claim IdP → user/role còn [Q19].
+  evidence: LAB-4/specs/system/architecture.md:246, generated/permissions-matrix.md:195
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Cách tạo user trước lần đăng nhập đầu (pre-provision theo email/sub hay tự tạo user không role rồi gán)". Tạm giả định: user được tạo ở lần đăng nhập đầu không role; it_admin gán sau (E11-11, E12-11).'
+- spec: F012 FT12-01 phiên
+  gap: Data-dictionary không có bảng/lược đồ lưu phiên server-side (ADR-0004 §2.1 yêu cầu bản ghi phiên lưu server) và không nói dùng Redis hay PostgreSQL.
+  evidence: LAB-4/specs/decisions/ADR-0004-oidc-rbac-rls-maker-checker.md (§2.1); LAB-4/specs/database/data-dictionary.md §8
+  handling: fix-design
+  proposal: Thêm bảng sessions vào data-dictionary §8 (id, user_id, issued_at, expires_at, idle_at, device_class, revoked_at) và vào dải V010–V029 của ADR-0011. Chưa có issue schema riêng cho bảng này (cần thêm vào E14 hoặc gộp E14-05).
+- spec: F012 PERM002 thiết bị dùng chung
+  gap: Không định nghĩa cách nhận biết một phiên chạy trên thiết bị dùng chung (devices.device_type SHARED_TERMINAL chưa có feature chủ, OP-07) và "hết phiên khi kết thúc ca" (ca là gì, giờ nào).
+  evidence: LAB-4/specs/generated/permissions-matrix.md:201; LAB-4/specs/database/data-dictionary.md:1553 (OP-07)
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Xác định thiết bị dùng chung (đăng ký trong devices hay theo IP/MDM) và giờ kết thúc ca". Tạm: idle 10 phút áp cho mọi phiên có cờ thiết bị dùng chung; hết ca theo tham số giờ.'
+- spec: F012 FT12-02 audit_log hash chain
+  gap: 'Cột prev_hash/row_hash [INFERRED] đòi một chuỗi nối tiếp: ghi song song bị tranh chấp khóa (ảnh hưởng p95 ghi ≤3s) và xung đột với partition theo tháng. Spec không nêu phạm vi chuỗi.'
+  evidence: LAB-4/specs/database/data-dictionary.md:1257-1280
+  handling: assumption
+  proposal: Chuỗi theo (partition tháng, category) hoặc bỏ chuỗi toàn cục và thay bằng hash từng dòng + job ký đối soát hằng ngày. Cần quyết định trước E12-15; đo ảnh hưởng ở E15-12.
+- spec: F012 ADR-0001 T1 / ADR-0002 T2 chuyển code prototype
+  gap: 'Ai chuyển ~18 service từ supabase-js sang pg và vào src/modules/*: ADR liệt kê là việc nền nhưng mỗi service thuộc một feature. Nếu không giao rõ sẽ bị bỏ sót hoặc làm trùng.'
+  evidence: LAB-4/specs/decisions/ADR-0001-modular-monolith-nextjs.md:(Việc phải làm T1); LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md (Chi phí chuyển đổi)
+  handling: assumption
+  proposal: Mỗi epic feature F001–F009 tự chuyển service của mình sang tầng db mới (E12-07) và khung module (E12-08); E12 chỉ cung cấp tầng/khung. Cần các epic feature ghi rõ trong issue của mình.
+- spec: F012 FT12-05 purge
+  gap: FT12-05 là P0 R1.0 (có purge có duyệt) nhưng ADR-0009 §2.5 dời thiết kế chi tiết purge sang R1.1 vì lúc go-live chưa có dữ liệu quá hạn.
+  evidence: LAB-4/specs/decisions/ADR-0009-append-only-events-with-reversal.md:46; LAB-4/specs/generated/feature-list.md:307
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "R1.0 cần job purge chạy thật hay chỉ luồng yêu cầu + duyệt + kiểm legal hold?". E12-26 giả định làm đủ luồng và kiểm thử bằng dữ liệu giả quá hạn.'
+- spec: F012 legal hold
+  gap: legal_holds.scope jsonb và scope_type (LOT/CUSTOMER/SKU/DATE_RANGE/RECALL_CASE/DEVIATION) không định nghĩa cách ánh xạ phạm vi tới bảng/hàng bị giữ (ví dụ hold theo khách ảnh hưởng bảng nào).
+  evidence: LAB-4/specs/database/data-dictionary.md:1320-1335
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Định nghĩa phạm vi giữ theo từng scope_type (bảng nào, khóa nào)". Tạm: hàm resolve_hold_scope tập trung, mỗi scope_type một truy vấn khai báo rõ bảng.'
+- spec: F012 DR-RET-01 lưu trữ luật định
+  gap: Nhóm lưu trữ RET-3Y áp cho truy xuất nói chung; spec không phân biệt thời hạn luật định riêng cho gạo/bò (nếu có) với chính sách công ty.
+  evidence: LAB-4/specs/database/data-dictionary.md:70-77
+  handling: clarify-issue
+  proposal: 'Issue làm rõ: "Thời hạn lưu giữ luật định cho dữ liệu truy xuất gạo/bò so với RET-3Y" với Khách hàng A/pháp chế. Chưa có issue gắn nhãn traceability-legal cho phần này.'
+- spec: F012 approvals.target_type (OP-04)
+  gap: CHECK target_type của approvals chưa có USER_ROLE, PURGE, LEGAL_HOLD, MIGRATION_SIGNOFF, DEVIATION_CLOSE, đóng thu hồi, điều chỉnh giờ làm. Các luồng ở E12-12, E12-26, E12-27, E13-17 phụ thuộc.
+  evidence: LAB-4/specs/database/data-dictionary.md:1207,1551 (OP-04)
+  handling: fix-design
+  proposal: Chốt danh sách target_type đầy đủ trong data-dictionary §8.3 và mở rộng ở E14-06; F001 (chủ approvals) xác nhận.
+- spec: F012 OPS-ENV-01 môi trường
+  gap: OPS-ENV-01 nêu dev/test/UAT/prod; ADR-0002 chỉ dựng dev/staging/prod. Không rõ UAT chạy ở staging hay môi trường riêng.
+  evidence: LAB-4/specs/decisions/ADR-0002-production-on-aws-tokyo.md:40; LAB-4/specs/system/architecture.md:6
+  handling: assumption
+  proposal: UAT chạy trên staging (dữ liệu che). Nếu khách cần môi trường UAT riêng thì E12-36/E12-43 thêm một môi trường. Ghi vào ADR-0002.
+- spec: F012 FT12-06 component quét
+  gap: Không có định dạng mã SKU/lô/vị trí, ký tự kết thúc/prefix của máy quét keyboard-wedge và loại mã vạch; không viết được tiêu chí nhận dạng quét chắc chắn.
+  evidence: LAB-4/specs/system/architecture.md:22 (keyboard wedge); LAB-4/specs/decisions/ADR-0001 (PREMISE K4)
+  handling: assumption
+  proposal: Cấu hình prefix/suffix và ngưỡng thời gian giữa phím trong file cấu hình; kiểm bằng chuỗi phím mô phỏng. Xác nhận với máy quét thật khi có.
+- spec: F012 PERM003 trang chủ
+  gap: /api/dashboard và SCR002 chỉ có mô tả một dòng; danh sách khối việc theo role chưa chốt (tab POD xung đột ở SCR002 mâu thuẫn với PERM065 gắn SC-24).
+  evidence: LAB-4/specs/generated/screen-list.md:31,86; LAB-4/specs/generated/traceability-matrix.md (mục 4)
+  handling: assumption
+  proposal: E12-35 làm các khối nêu ở screen-list; tab POD xung đột đặt ở SCR002 và SCR028 theo F006, chờ quyết định cuối.
+- spec: PERM011, PERM013, PERM085
+  gap: 'Ba PERM không có feature spec và không thuộc F010–F013: PERM011/013 (lập thay đổi master SKU/NCC/thiết bị, xe/tài xế = FT01-01/03/05/08) và PERM085 (sổ HACCP vệ sinh/khách/tài xế = FT08-06). Nếu epic F001 và F008 không phủ, các PERM này không có issue nào.'
+  evidence: LAB-4/specs/generated/permissions-matrix.md:322; LAB-4/specs/system/architecture.md:277,279
+  handling: leave-open
+  proposal: Epic F001 (E01) và F008 (E08) phải có issue phủ FT01-01/03/05/08 và FT08-06 kèm các PERM này. Đã ghi ở unmapped của E12; cần đối chiếu chéo khi hợp nhất.
+- spec: F013 file_objects.purpose
+  gap: CHECK purpose không có giá trị cho file nguồn migration, trong khi migration_batches.source_file_object_id là FK bắt buộc tới file_objects.
+  evidence: LAB-4/specs/database/data-dictionary.md:1243,1347
+  handling: fix-design
+  proposal: Thêm purpose MIGRATION_SOURCE (và có thể MIGRATION_REPORT) vào CHECK ở data-dictionary §8.4 và E14-09.
+- spec: F013 POD_INDEX
+  gap: target_entity có POD_INDEX nhưng bảng pods yêu cầu route, tài xế, chứng cứ, thiết bị; dữ liệu POD cũ không có các thứ này, và ảnh là R1.1. Không rõ "index POD" nạp vào đâu.
+  evidence: LAB-4/specs/database/data-dictionary.md:1346, features/F006-delivery-pod/technical-spec.md
+  handling: clarify-issue
+  proposal: 'Đã có issue E13-13 làm rõ. Đề xuất: bảng chỉ mục POD riêng (tham chiếu dòng giao, ngày, trạng thái, cờ thiếu ảnh) không đi qua pods.'
+- spec: F013 nạp master
+  gap: Không nói master nạp từ hệ thống cũ có đi qua approvals maker-checker không hay được nạp ACTIVE với ký của batch (PERM122) thay cho từng phiếu duyệt.
+  evidence: LAB-4/specs/database/data-dictionary.md:1337-1355, generated/permissions-matrix.md:215
+  handling: assumption
+  proposal: Master nạp bởi batch được ACTIVE trực tiếp, người duyệt là phiếu ký batch (MIGRATION_SIGNOFF) áp cho mọi dòng; effective_from = ngày go-live trừ khi nguồn có ngày. Cần chủ nghiệp vụ xác nhận.
+- spec: F013 batch ROLLED_BACK
+  gap: Trạng thái ROLLED_BACK được liệt kê nhưng ADR-0011 rollback bằng khôi phục snapshot; dữ liệu đích của migration nằm ở bảng append-only (lot_events, delivery_history) nên không có "xóa dòng".
+  evidence: LAB-4/specs/database/data-dictionary.md:1346; LAB-4/specs/decisions/ADR-0011-schema-migration-and-cutover.md:63
+  handling: assumption
+  proposal: ROLLED_BACK chỉ là nhãn sau khôi phục snapshot (E13-23), không có logic xóa theo batch.
+- spec: F013 file nguồn
+  gap: Layout 11+ file master, 4 file lô… và danh mục lý do từ chối chưa có (OP-18); mọi loader E13-07..E13-12 chỉ kiểm được bằng fixture giả lập, tiêu chí "khớp file thật" không viết được.
+  evidence: LAB-4/specs/database/data-dictionary.md:1559 (OP-18)
+  handling: assumption
+  proposal: Build theo mapping_version và fixture E13-24; chạy lại khi có file nguồn thật (E13-02/E13-03 chờ file). Ghi rủi ro vào kế hoạch rehearsal.
+- spec: E14 thứ tự FK giữa các dải V
+  gap: ADR-0011 xếp file_objects ở V010–V029 trước devices (V038), nhưng file_objects.device_code FK devices; tương tự nhiều cột *_by, pods.deviation_id, loading_checks.deviation_id trỏ tới bảng ở dải sau. Làm theo thứ tự FK nghiêm ngặt là không thể.
+  evidence: LAB-4/specs/decisions/ADR-0011-schema-migration-and-cutover.md:43-56; LAB-4/specs/database/data-dictionary.md:1253
+  handling: assumption
+  proposal: Các FK đi ngược dải được thêm NOT VALID ở file của dải sau hoặc ở E14-48 rồi VALIDATE ở V200+. Ghi quy ước vào E14-53 (lint cho phép ngoại lệ có chú thích).
+- spec: E14 GAP-015 dữ liệu cũ
+  gap: Bản ghi prototype lưu version bằng chuỗi (kể cả giá trị UNKNOWN khi thiếu) và loading_checks không lưu version ngưỡng; NOT NULL ở contract buộc phải có giá trị cho dòng cũ nhưng spec không nói gán thế nào.
+  evidence: LAB-4/specs/database/prototype-vs-design.md:49
+  handling: assumption
+  proposal: 'Dữ liệu staging cũ: dòng UNKNOWN gán version "LEGACY" đã tạo cho mục đích này; dòng loading_checks cũ để NULL và NOT NULL chỉ áp cho dòng mới (CHECK có điều kiện theo ngày). Production bắt đầu rỗng nên không bị ảnh hưởng.'
+- spec: E14 GAP-027 dữ liệu cũ
+  gap: delivery_reversals.approval_id NOT NULL nhưng dòng prototype không có phiếu duyệt.
+  evidence: LAB-4/specs/database/prototype-vs-design.md:71
+  handling: assumption
+  proposal: Tạo phiếu approvals hệ thống kiểu LEGACY cho dòng cũ trên staging; production rỗng.
+- spec: E14 GAP-023 kiểu số lượng
+  gap: Kiểu qty chưa chốt (OP-01) và chặn E14-25; F002/F003 đã dùng numeric(12,3) còn F004 int, nghĩa là các issue schema nhập/lô có thể đã mâu thuẫn với đơn/phân bổ.
+  evidence: LAB-4/specs/database/data-dictionary.md:1547 (OP-01), prototype-vs-design.md:62
+  handling: clarify-issue
+  proposal: 'Đã có issue E14-24. Đề xuất: dùng numeric(12,3) cho cả chuỗi (đổi int → numeric không mất dữ liệu).'
+- spec: E15 cổng ACC-*
+  gap: LAB-4 chỉ nhắc mã ACC-FUN/DATE/SCH/TEMP/TRC/NFR/MIG/GO ở ADR; nội dung tiêu chí nằm trong RFP. Không viết test chi tiết nếu chỉ dựa LAB-4, và không được chép RFP.
+  evidence: LAB-4/specs/decisions/ADR-0003-postgres-rpc-transactional-logic.md:106; grep ACC- trong specs
+  handling: clarify-issue
+  proposal: 'Đã có issue E15-01: BrSE cung cấp tiêu chí từng cổng (dẫn mã, không chép) để QA lập ma trận test.'
+- spec: E15 đào tạo theo role
+  gap: LAB-1 chia đào tạo cho 7 role còn thiết kế LAB-4 có 11 role; không có bảng 7 nhóm.
+  evidence: LAB-4/specs/system/permissions.md (11 role); LAB-1 data/wbs-tasks.yaml 16.1
+  handling: assumption
+  proposal: Gom 11 role thành 5 nhóm tài liệu (E15-24..E15-28). Điều chỉnh nếu khách có bảng nhóm khác.
+- spec: E11 FT11-05 / F007 publish_route
+  gap: Cổng "estimate bản đồ quá 24 giờ thì không publish" đặt ở publish_route (ADR-0010 §2.5) nhưng ADR-0008 và F007 chưa liệt kê mã lỗi/điều kiện này trong danh sách vi phạm publish; chưa rõ nằm trong ROUTE_HAS_VIOLATIONS hay mã khác.
+  evidence: LAB-4/specs/decisions/ADR-0010-batch-file-integrations-checksum-idempotency.md:41; LAB-4/specs/decisions/ADR-0008-driver-hours-hard-publish-gate.md
+  handling: clarify-issue
+  proposal: 'Issue làm rõ (cùng Q13): "Mã lỗi và vị trí kiểm estimate quá hạn trong publish_route". E11-21 chỉ cung cấp hàm kiểm.'

@@ -1,0 +1,1093 @@
+epic:
+  id: E04
+  title: F004 Đơn hàng & phân bổ theo quy tắc hạn dùng (engine loại trừ 6 bước)
+  spec_refs:
+  - F004
+  - ADR-0007
+  - ADR-0003
+  - ADR-0006
+  - ADR-0009
+  - SCR021
+  - SCR022
+  - SCR023
+  - SCR024
+  release: R1.0
+  summary: 'Nhận dòng đơn (nhập tay/CSV), chạy hàm DB run_allocation theo 6 bước loại trừ tuần tự có bằng
+    chứng từng lô, xử lý hàng đợi 業務確認, lịch sử giao đã chấp nhận và reversal có duyệt. Phụ thuộc: E01
+    (master, hợp đồng, rule_versions, approvals), E03 (lô, lot_events), E12 (withAuth, idempotency, audit),
+    E14 (thay đổi schema theo GAP-021/024/025/027/030/050).'
+issues:
+- key: E04-01
+  parent: null
+  title: '[F004] API danh sách và tạo dòng đơn nhập tay (kiểm master, điều kiện giao, trùng)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F004-A02
+  - BL060
+  - BL061
+  - BL062
+  - BL064
+  - SM-F004-01
+  - FR-F004-001
+  - US140
+  - table:order_lines
+  - F004-A01
+  - FR-F004-101
+  - SCR021
+  depends_on: []
+  body: |
+    **Mục tiêu:** Điều phối viên tạo được một dòng đơn hợp lệ; dòng lỗi master bị từ chối kèm mã lỗi JA, không lưu.
+    **Phạm vi:** Chỉ nhập tay (A2). Dòng từ ERP (F011) giữ CREATED kèm lỗi, không làm ở đây. Không có hợp đồng KHÔNG phải lỗi (BL064).
+    **Spec:** F004-A02, BL060–BL062, BL064; bảng lỗi VALIDATION_ERROR, CUSTOMER_NOT_FOUND, SKU_NOT_FOUND, QTY_INVALID, PLANNED_DATE_IN_PAST, DELIVERY_TERM_REQUIRED, DUPLICATE_REFERENCE.
+    **Ghi chú kỹ thuật:** INSERT CREATED rồi chuyển VALIDATED trong một giao dịch (O1+O2); delivery_term null thì lấy từ customer_sku_agreements hiệu lực tại planned_delivery_date; erp_ref UK; audit_log ORDER_LINE_CREATE; sinh order_no OL-<seq>. Kiểu qty: giả định int (xem gaps, Q4).
+    **Phụ thuộc:** E01 (master khách/SKU/hợp đồng), E12 (Idempotency-Key, audit), E14 (cột delivery_term, row_version).
+    **Gộp thêm (E04-01):** GET /api/order-lines trả danh sách có lọc status (nhiều giá trị), customer_code, sku_code, khoảng ngày giao; sắp xếp planned_delivery_date, order_no. Kỹ thuật: cờ requires_bb_ack lấy từ allocation_runs hiện hành; chỉ mục (customer_code, sku_code, planned_delivery_date) nếu cần.
+  acceptance:
+  - Khách/SKU không ACTIVE trả 422 CUSTOMER_NOT_FOUND / SKU_NOT_FOUND; qty không phải số nguyên > 0 trả
+    QTY_INVALID; ngày giao < hôm nay JST trả PLANNED_DATE_IN_PAST; không lưu bản ghi nào
+  - delivery_term null và có hợp đồng hiệu lực tại ngày giao thì lưu term của hợp đồng; không hợp đồng
+    và null trả 422 DELIVERY_TERM_REQUIRED; không hợp đồng nhưng nhập term thì tạo được dòng (BL064)
+  - erp_ref trùng trả 409 DUPLICATE_REFERENCE; gửi lại cùng Idempotency-Key trả response cũ
+  - Tạo thành công trả 201 với status VALIDATED và có audit_log ORDER_LINE_CREATE
+  - Danh sách lọc status=ALLOCATED,UNALLOCATED trả đúng tập dòng và total; page_size > 100 bị ép về 100
+    hoặc trả 400 theo quy ước chung
+  - Mỗi item danh sách có order_no, customer/sku (JA), qty, planned_delivery_date, delivery_term, status,
+    unallocated_reason, requires_bb_ack
+  - Vai trò không có order.read nhận 403 trước khi đọc dữ liệu
+  constraint: none
+- key: E04-02
+  parent: null
+  title: '[F004] Import CSV dòng đơn: kiểm toàn file, chống nhập trùng bằng SHA-256'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F004-A03
+  - BL063
+  - FR-F004-201
+  - US140
+  - table:order_lines
+  - table:integration_jobs
+  depends_on:
+  - E04-01
+  body: |
+    **Mục tiêu:** Upload CSV UTF-8 tối đa 5.000 dòng/2 MB; hoặc nhập hết, hoặc từ chối cả file kèm danh sách lỗi theo số dòng.
+    **Phạm vi:** Tái dùng bộ kiểm của A2 (BL060–BL062) cộng kiểm trùng tham chiếu trong chính file. Validator dùng chung với F011 là điểm mở (Q3), ở đây chỉ cung cấp hàm có thể gọi lại.
+    **Spec:** F004-A03, BL063; 422 IMPORT_REJECTED với details.errors[{row,field,code,message}].
+    **Ghi chú kỹ thuật:** SHA-256 file; cùng hash đã thành công thì trả 200 kèm duplicate_of; tạo job import (integration_job_id); INSERT tất cả dòng VALIDATED trong một giao dịch.
+    **Phụ thuộc:** E04-01 (validator), E14 (integration_jobs, ADR-0010).
+  acceptance:
+  - File có ≥1 dòng lỗi thì không ghi dòng nào và trả 422 IMPORT_REJECTED với số dòng + trường + mã lỗi
+    + message JA
+  - File hợp lệ ghi toàn bộ dòng ở trạng thái VALIDATED, gắn integration_job_id, trả 201 {batch_id, sha256,
+    row_count}
+  - Gửi lại đúng file đã nhập thành công trả 200 với duplicate_of, không tạo dòng mới
+  - File > 5.000 dòng hoặc > 2 MB bị từ chối trước khi xử lý
+  - Tham chiếu erp_ref trùng ngay trong file được báo đúng dòng
+  constraint: none
+- key: E04-03
+  parent: null
+  title: '[F004] Làm màn SCR021 danh sách đơn, form tạo dòng và upload CSV'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  spec_refs:
+  - SCR021
+  - F004-A01
+  - F004-A02
+  - F004-A03
+  - FR-F004-001
+  - FR-F004-101
+  - FR-F004-201
+  - US140
+  depends_on:
+  - E04-01
+  - E04-02
+  body: |
+    **Mục tiêu:** 配車担当 xem, lọc, tạo từng dòng và nhập CSV trên một màn; lỗi hiển thị đúng field/dòng với message JA của spec.
+    **Phạm vi:** SCR021 CHỈ có mô tả ngắn trong functional-spec (không có screen spec chi tiết): tiêu chí chấp nhận dựa trên FR-F004-001/101/201 và bảng lỗi A2/A3 (xem gaps). Nút dẫn sang SCR022.
+    **Spec:** SCR021, A01–A03.
+    **Ghi chú kỹ thuật:** sinh Idempotency-Key khi mở form, giữ khi gửi lại; hiển thị bảng lỗi import theo số dòng.
+    **Phụ thuộc:** E04-01, E04-02, E04-01.
+  acceptance:
+  - Danh sách lọc/phân trang khớp API; click dòng mở SCR022
+  - Form tạo hiển thị đúng message JA cho 6 mã lỗi của A2 tại đúng trường
+  - Upload CSV lỗi hiển thị bảng lỗi (dòng, trường, mã, message); upload lại đúng file trả thông báo đã
+    nhập
+  - Chỉ vai trò dispatcher thấy nút tạo/nhập CSV; vai trò khác chỉ đọc
+  constraint: none
+- key: E04-04
+  parent: null
+  title: '[F004] Hủy dòng đơn (受注取消): trả phân bổ, đóng mục 業務確認'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F004-A08
+  - BL088
+  - SM-F004-01
+  - table:order_lines
+  - table:allocations
+  - table:lots
+  depends_on:
+  - E04-05
+  body: |
+    **Mục tiêu:** Dispatcher hủy được dòng chưa có lô LOADED; mọi phân bổ ACTIVE chuyển CANCELLED, số khả dụng được trả lại.
+    **Phạm vi:** Trạng thái hủy được: CREATED, VALIDATED, ALLOCATED, UNALLOCATED, BUSINESS_REVIEW. Lý do bắt buộc 1–500 ký tự.
+    **Spec:** F004-A08, BL088, O11.
+    **Ghi chú kỹ thuật:** một giao dịch: allocations → CANCELLED (cancelled_reason=ORDER_CANCELLED), lots.qty_allocated -= qty, lot_events ALLOCATION_RELEASED qua hàm F003, gọi A12 đóng mục 業務確認 OPEN, order_lines.status=CANCELLED + cancel_reason. Khóa theo ADR-0003 §2.7 (advisory ALLOC_PAIR trước order_lines trước lots).
+    **Phụ thuộc:** E04-05 (A12), E03 (hàm sự kiện lô).
+  acceptance:
+  - Dòng có allocations.status=LOADED trả 409 LINE_NOT_CANCELLABLE (積込済のロットがあるため取消できません), không đổi dữ
+    liệu
+  - 'Hủy dòng ALLOCATED: lots.qty_allocated giảm đúng bằng tổng qty, có lot_events ALLOCATION_RELEASED
+    cho từng lô'
+  - Mục 業務確認 OPEN của dòng chuyển RESOLVED với resolution_type=NOT_REQUIRED
+  - Thiếu reason trả 422 REASON_REQUIRED; thiếu Idempotency-Key trả 400
+  - Lỗi giữa chừng rollback toàn bộ (phân bổ còn ACTIVE)
+  constraint: none
+- key: E04-05
+  parent: null
+  title: '[F004] Hàng đợi 業務確認: hàm mở/đóng mục và API danh sách, chi tiết'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - constraint:traceability-legal
+  spec_refs:
+  - F004-A12
+  - F004-A13
+  - BL075
+  - BL084
+  - BL085
+  - SM-F004-02
+  - table:business_review_items
+  - F004-A09
+  - F004-A10
+  - FR-F004-205
+  depends_on: []
+  body: |
+    **Mục tiêu:** Mọi feature mở được mục 業務確認 qua một hàm idempotent; dòng đơn bị hủy đóng được mục OPEN với loại NOT_REQUIRED.
+    **Phạm vi:** A13 nhận từ F004 (AGREEMENT_MISSING, AGREEMENT_RULE_MISSING), F002 (BEEF_ID_INVALID, RICE_TRACE_FIELDS_MISSING, subject RECEIPT), F013 (DATE_AMBIGUOUS, CUSTOMER_CODE_CHANGED). Đã có mục OPEN cùng (subject_type, subject_id) thì cập nhật reason/detail và trả id cũ. A12 không có API HTTP.
+    **Spec:** A12, A13; bảng lý do → assigned_role (sales_ops cho hợp đồng/mã khách; qa cho mã bò, gạo, ngày mơ hồ); BL085.
+    **Ghi chú kỹ thuật:** trạng thái chỉ OPEN/RESOLVED (không có hủy); sinh item_no BR-NNNNN; UK (subject_type, subject_id) WHERE status=OPEN.
+    **Phụ thuộc:** E14 (cột item_no, source_feature, resolution_type).
+    **Gộp thêm (E04-05):** Danh sách lọc (status, reason_code, assigned_role, source_feature, khách, SKU, age ALL/WARN/CRIT, mine, sort) kèm counts; chi tiết kèm bằng chứng lúc mở và precondition_met. Kỹ thuật: hợp đồng hiện tại đọc từ F001 (mã, quy tắc, trạng thái duyệt); lịch sử thao tác từ audit.
+  acceptance:
+  - Gọi hai lần cùng chủ thể trả cùng id và chỉ một mục OPEN
+  - assigned_role đúng theo bảng 6 mã lý do
+  - A12 đóng mục OPEN thành RESOLVED, resolution_type=NOT_REQUIRED, note 受注取消のため対応不要
+  - Mã bò sai độ dài và thiếu trường truy xuất gạo mở được mục subject RECEIPT mà không tự đệm số 0
+  - Mục mở 26 giờ ra age_level=WARN; mục còn ≤ 1 ngày tới ngày giao ra CRIT/HIGH
+  - mine=true chỉ trả mục thuộc vai trò người gọi
+  - Chi tiết trả precondition_met=false khi hợp đồng thiếu quy tắc hoặc đang PENDING_APPROVAL
+  - dispatcher/auditor đọc được, can_resolve=false
+  constraint: traceability-legal
+  why_separate: Hàng đợi này là nơi chặn dữ liệu truy xuất luật (gạo, bò 10 số) và không cho tự sửa; gắn
+    nhãn để theo dõi.
+- key: E04-06
+  parent: null
+  title: '[F004] run_allocation: khung giao dịch, khóa, idempotency, điều kiện trạng thái'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - BL065
+  - BL081
+  - BL082
+  - ADR-0003
+  - ADR-0007
+  - table:order_lines
+  - table:idempotency_keys
+  - ALG-F004-01
+  depends_on: []
+  body: |
+    **Mục tiêu:** Hàm run_allocation(p_line, p_idem_key, p_actor, p_trigger) có khung chạy an toàn song song, chưa gồm logic từng bước.
+    **Phạm vi:** Khóa, lock_timeout 5s, idempotency, kiểm trạng thái dòng, huỷ phân bổ ACTIVE lần trước khi chạy lại, nạp dữ liệu (hợp đồng, version DELIVERY_WINDOW tại planned_delivery_date, phân bổ đang trên đường).
+    **Spec:** BL081 (một giao dịch, khóa), BL082 (chạy lại: chỉ khi VALIDATED/ALLOCATED/UNALLOCATED/BUSINESS_REVIEW và chưa có lô LOADED).
+    **Ghi chú kỹ thuật:** SET LOCAL lock_timeout='5s'; khóa lots = hợp (lô phân bổ ACTIVE lần trước) ∪ (lô cùng SKU có khả dụng > 0) ORDER BY id rồi mới huỷ phân bổ cũ; không UPDATE lô trước khi khóa đủ. Lỗi: ORDER_LINE_NOT_FOUND, LINE_NOT_ALLOCATABLE, LINE_HAS_LOADED_LOT, ALLOCATION_BUSY, RULE_VERSION_MISSING, PLANNED_DATE_PASSED, IDEMPOTENCY_KEY_REUSED.
+    **Phụ thuộc:** E01 (rule_versions DELIVERY_WINDOW), E12.
+    **Nhóm (E04-06):** Nhóm các sub-issue E04-06…E04-13 tạo nên run_allocation theo ADR-0007: kiểm mức dòng trước, ①–⑤ loại trừ cho từng lô, ⑥ FEFO/FIFO không phân bổ một phần, ghi bằng chứng.
+  acceptance:
+  - Chờ khóa quá 5 giây trả ALLOCATION_BUSY, không ghi gì
+  - Cùng Idempotency-Key + cùng body trả kết quả cũ; khác body trả IDEMPOTENCY_KEY_REUSED
+  - Dòng ở trạng thái khác 4 trạng thái cho phép trả LINE_NOT_ALLOCATABLE; có lô LOADED trả LINE_HAS_LOADED_LOT
+  - planned_delivery_date < hôm nay JST trả PLANNED_DATE_PASSED; thiếu version DELIVERY_WINDOW trả RULE_VERSION_MISSING
+  - 'Chạy lại: phân bổ ACTIVE cũ → CANCELLED (REALLOCATED) và qty_allocated được trả trong cùng giao dịch;
+    hai yêu cầu cùng dòng khác key tạo run_seq kế tiếp'
+  - Test thứ tự khóa không tự deadlock với một tiến trình giữ lô rồi xin dòng đơn
+  constraint: none
+- key: E04-07
+  parent: null
+  title: '[F004] run_allocation: kiểm mức dòng (thiếu hợp đồng / quy tắc NULL → BUSINESS_REVIEW)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - BL074
+  - BL075
+  - ADR-0007
+  - PREMISE-G3
+  - table:business_review_items
+  depends_on:
+  - E04-06
+  - E04-05
+  body: |
+    **Mục tiêu:** Dòng không có hợp đồng hoặc hợp đồng có window_rule NULL (AGR-008, AGR-014) luôn ra BUSINESS_REVIEW, tuyệt đối không mặc định 1/3 hay 1/2.
+    **Phạm vi:** Kiểm trước kiểm lô; vẫn chạy ①–③ cho từng lô để lưu bằng chứng và ghi USE_BY_BLOCK nhưng KHÔNG chọn lô nào, kể cả khi mọi lô đã trượt ①–③.
+    **Spec:** BL074, BL075; reason AGREEMENT_MISSING / AGREEMENT_RULE_MISSING; outcome REVIEW_REQUIRED cho lô qua ①–③.
+    **Ghi chú kỹ thuật:** gọi fn_open_business_review (idempotent theo mục OPEN); nếu kết quả khác BUSINESS_REVIEW thì đóng mục OPEN lý do hợp đồng với resolution_type=RE_ALLOCATED.
+    **Phụ thuộc:** E04-06, E04-05.
+  acceptance:
+  - 'CUS-004 không hợp đồng: kết quả BUSINESS_REVIEW/AGREEMENT_MISSING (SC-002)'
+  - 'AGR-008: BUSINESS_REVIEW/AGREEMENT_RULE_MISSING, không có dòng allocations mới và lots.qty_allocated
+    không đổi (SC-003)'
+  - Khi mọi lô đã trượt ①–③ mà quy tắc trống vẫn ra BUSINESS_REVIEW, không phải UNALLOCATED/NO_ELIGIBLE_LOT
+  - Chạy lại sau khi hợp đồng đã được duyệt làm mục OPEN cũ thành RESOLVED/RE_ALLOCATED
+  constraint: expiry-rules
+  why_separate: Tránh áp 1/3 hoặc 1/2 mặc định (商慣行 không phải luật, R-04/R-06); nhánh rule riêng cần
+    test riêng.
+- key: E04-08
+  parent: null
+  title: '[F004] Engine ①: 消費期限 hard stop và cảnh báo 賞味期限 (NEAR/PASSED, bb_ack)'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - BL066
+  - BL067
+  - BR-EXP-02
+  - ADR-0007
+  - table:lot_events
+  - view:v_lot_effective_dates
+  - BL068
+  - BL069
+  - BR-EXP-01
+  - table:allocations
+  - table:allocation_runs
+  depends_on:
+  - E04-06
+  - E04-12
+  body: |
+    **Mục tiêu:** Lô expiry_type=USE_BY có expiry_date <= planned_delivery_date bị loại cứng (bằng hạn cũng chặn); mỗi lô bị chặn ghi một lot_events USE_BY_BLOCK.
+    **Phạm vi:** Không có tham số override trong API cho bất kỳ vai trò nào. 賞味期限 không bao giờ bị loại ở bước này.
+    **Spec:** BL066, BL067; mã lý do USE_BY_REACHED; ngày lô đọc từ v_lot_effective_dates (F002 D026) kèm date_version_no.
+    **Ghi chú kỹ thuật:** mốc so là ngày giao dự kiến, không phải hôm nay; payload sự kiện {run_id, expiry_date, planned_delivery_date}; chạy cả ở nhánh kiểm mức dòng.
+    **Phụ thuộc:** E04-06, E02/E03 (view ngày hiệu lực, fn_lot_event_append).
+    **Gộp thêm (E04-08):** Lô BEST_BEFORE gần hạn (0 ≤ expiry − planned ≤ best_before_warn_days) sinh BEST_BEFORE_NEAR; expiry < planned sinh BEST_BEFORE_PASSED; không bao giờ loại lô. Kỹ thuật: cảnh báo nằm trong evidence.lots[].warnings.
+  acceptance:
+  - CHI-003-A (USE_BY = ngày giao) bị loại ở bước 1, đúng một USE_BY_BLOCK mỗi run (SC-004)
+  - Lô BEST_BEFORE cùng hạn không bị bước 1
+  - Lô vừa quá 消費期限 vừa bị cách ly ghi bước 1, không ghi bước 3
+  - API run không nhận tham số nào làm bỏ qua bước này
+  - Lô BEST_BEFORE còn đúng best_before_warn_days ngày có warning NEAR và vẫn ELIGIBLE
+  - Lô BEST_BEFORE quá hạn tại ngày giao vẫn ELIGIBLE với warning PASSED
+  - 'Nếu lô PASSED được chọn: bb_ack_status=PENDING, requires_bb_ack=true; ngược lại NOT_REQUIRED'
+  - Không lô USE_BY nào đến được trạng thái PENDING
+  constraint: expiry-rules
+  why_separate: 消費期限 là hard stop theo luật (BR-EXP-02); 賞味期限 chỉ cảnh báo. Phân biệt 消費期限 (chặn) và 賞味期限
+    (cảnh báo + xác nhận có lý do).
+- key: E04-09
+  parent: null
+  title: '[F004] Engine ②③: dải nhiệt vị trí và trạng thái/khả dụng của lô'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:temp-zones
+  spec_refs:
+  - F004-A04
+  - BL070
+  - BR-TEMP-02
+  - table:locations
+  - table:skus
+  - BL071
+  - FR-INV-05
+  - table:lots
+  depends_on:
+  - E04-06
+  body: |
+    **Mục tiêu:** Lô nằm ở vị trí có temp_band khác skus.temp_band bị loại với TEMP_BAND_MISMATCH, ghi compared {sku_temp_band, location_code, location_temp_band}.
+    **Phạm vi:** Chỉ so dải (không so ngưỡng độ C). Dải nhiệt là chính sách công ty (3 dải).
+    **Spec:** BL070; ví dụ message MSG-022-02.
+    **Ghi chú kỹ thuật:** đứng sau ① và trước ③ trong thứ tự cố định.
+    **Phụ thuộc:** E04-06, E03 (vị trí).
+    **Gộp thêm (E04-09):** Lô có status ≠ available (隔離/保留/廃棄) hoặc qty_on_hand − qty_allocated ≤ 0 bị loại với LOT_NOT_AVAILABLE. Kỹ thuật: dùng qty_on_hand/qty_allocated hiện tại sau khi đã trả phân bổ cũ của chính dòng.
+  acceptance:
+  - Lô ở vị trí FROZEN với SKU CHILLED bị loại ở bước 2 với reason TEMP_BAND_MISMATCH
+  - Lô trượt cả ① và ② chỉ ghi ① (stop ở bước trượt đầu)
+  - compared lưu đủ 3 trường
+  - Lô QUARANTINE hoặc HOLD bị loại ở bước 3
+  - Lô available nhưng khả dụng 0 bị loại ở bước 3
+  - Khi chạy lại, số khả dụng đã gồm phần phân bổ cũ của chính dòng được trả
+  constraint: temp-zones
+  why_separate: Nhánh rule dải nhiệt riêng, test độc lập; ngưỡng là chính sách công ty (G1/G2), không
+    phải luật.
+- key: E04-10
+  parent: null
+  title: '[F004] Bước ④ hạn giao theo hợp đồng (1/3, 1/2, LABEL_DATE_ONLY) dùng số nguyên'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - ALG-F004-02
+  - BL072
+  - BL073
+  - BL083
+  - BR-DELWIN-01
+  - ADR-0006
+  - table:rule_versions
+  depends_on:
+  - E04-06
+  - E04-07
+  body: |
+    **Mục tiêu:** Tính deadline = production_date + floor(total_days × num / den) bằng số nguyên; ONE_THIRD/ONE_HALF/LABEL_DATE_ONLY; planned > deadline thì loại DELIVERY_WINDOW_EXCEEDED.
+    **Phạm vi:** Tham số lấy từ version DELIVERY_WINDOW hiệu lực tại planned_delivery_date; tỉ lệ vắng trong params thì coi như quy tắc trống (REVIEW), không mặc định. Snapshot hợp đồng + version lưu vào run, đổi quy tắc sau không tính lại run cũ (BL083).
+    **Spec:** BL072, BL073, BL083, ALG-F004-02; compared {agreement_code, window_rule, production_date, expiry_date, total_days, ratio, deadline, planned_delivery_date}.
+    **Ghi chú kỹ thuật:** không dùng float; nhãn UI luôn là 契約ルール（商慣行）.
+    **Phụ thuộc:** E04-06, E04-07, E01 (version DELIVERY_WINDOW).
+  acceptance:
+  - 'Ví dụ số R-06: ONE_HALF với production/expiry cho trước ra deadline đúng và pass/fail đúng ở biên
+    (planned = deadline thì pass)'
+  - 'LABEL_DATE_ONLY: pass khi planned ≤ expiry'
+  - Tỉ lệ vắng trong params cho outcome REVIEW_REQUIRED, không bao giờ mặc định 1/3
+  - Run lưu window_rule_version_id, agreement_code + snapshot rule; đổi hợp đồng sau không đổi evidence
+    run cũ
+  - Unit test hàm thuần + test DB trùng kết quả
+  constraint: expiry-rules
+  why_separate: 商慣行 1/3–1/2 là tập quán theo hợp đồng, không phải luật; công thức số nguyên cần test biên
+    riêng.
+- key: E04-11
+  parent: null
+  title: '[F004] Engine ⑤: 日付逆転禁止 (fn_date_reversal_basis) và cảnh báo in-flight'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - BL076
+  - BL077
+  - BR-DATE-01
+  - DR-HIST-01
+  - ADR-0007
+  - table:delivery_history
+  - table:delivery_reversals
+  - view:v_effective_delivery_history
+  - GAP-050
+  - BL078
+  - RISK-05
+  - table:allocations
+  depends_on:
+  - E04-06
+  - E04-12
+  body: |
+    **Mục tiêu:** Lô có expiry_date < mốc basis_expiry bị loại DATE_REVERSAL; mốc = dòng giao đã chấp nhận, chưa bị đảo, gần nhất của ĐÚNG cặp khách–SKU.
+    **Phạm vi:** Bằng nhau thì cho qua; chưa có lịch sử thì bỏ bước (compared.basis=null); không so với hôm nay và không dùng khách khác. Nhiều lô cùng thời điểm hoàn tất thì mốc = MAX(expiry_date) trong nhóm (BL077 [INFERRED]). Hàm này được F005 (E05) dùng lại.
+    **Spec:** BL076, BL077; view v_effective_delivery_history = delivery_history trừ dòng có delivery_reversals; assert basis cùng cặp với dòng.
+    **Ghi chú kỹ thuật:** đọc mốc SAU khi giữ advisory ALLOC_PAIR; index (customer_code, sku_code, delivered_at DESC).
+    **Phụ thuộc:** E04-06, E14 (allocation_id trên delivery_history).
+    **Gộp thêm (E04-11):** Nếu có dòng cùng khách–SKU đã phân bổ chưa giao với hạn mới hơn lô đang chọn thì chỉ cảnh báo, không chặn. Kỹ thuật: chỉ xét ACTIVE/LOADED chưa DELIVERED của đúng cặp.
+  acceptance:
+  - 'R-06 Ca 1: CUS-003/CHI-002, lô hạn 09-18 < mốc 09-20 bị loại ở bước 5 với compared.basis_expiry=2026-09-20
+    (SC-001)'
+  - CUS-004 cùng CHI-002 không mượn lịch sử CUS-003; truy vấn mốc chỉ có customer_code='CUS-004' (SC-002)
+  - Đảo dòng giao 09-20 thì run sau lấy dòng chấp nhận trước đó làm mốc
+  - Lô bằng hạn mốc được qua; chưa có lịch sử thì bước 5 bỏ qua
+  - REFUSED/UNDELIVERED không có trong delivery_history nên không làm mốc
+  - Có phân bổ in-flight cùng cặp với hạn mới hơn thì run có warning DATE_REVERSAL_RISK_INFLIGHT và vẫn
+    ALLOCATED
+  - Phân bổ in-flight của khách khác không sinh cảnh báo
+  - Cảnh báo xuất hiện trong evidence.inflight_warnings của run và trong response A4
+  constraint: expiry-rules
+  why_separate: 日付逆転禁止 là ràng buộc nghiệp vụ nghiêm (BR-DATE-01) theo đúng cặp khách–SKU; bẫy dễ sai
+    nhất của engine. Nhánh cảnh báo của 日付逆転 (không phải hard stop) cần test riêng.
+- key: E04-12
+  parent: null
+  title: '[F004] Engine ⑥: FEFO/FIFO, ghi allocations, allocation_runs + evidence'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - BL079
+  - BL080
+  - BL081
+  - BR-FEFO-01
+  - table:allocations
+  - table:lots
+  - table:lot_events
+  - BL083
+  - ADR-0007
+  - ADR-0009
+  - table:allocation_runs
+  - table:order_lines
+  - table:audit_log
+  depends_on:
+  - E04-06
+  - E04-09
+  body: |
+    **Mục tiêu:** Lô ELIGIBLE xếp expiry_date ASC, received_at ASC, lot_no ASC; lấy tới đủ qty; tổng thiếu thì UNALLOCATED, không phân bổ một phần.
+    **Phạm vi:** Ghi allocations(ACTIVE, pick_seq), lots.qty_allocated, lot_events ALLOCATED; 0 lô hợp lệ → NO_ELIGIBLE_LOT; tổng < qty → INSUFFICIENT_ELIGIBLE_QTY.
+    **Spec:** BL079, BL080, BL081 (phòng thủ lớp 2: UPDATE lô có điều kiện qty_on_hand − qty_allocated >= :qty, lỗi INSUFFICIENT_AVAILABLE_QTY).
+    **Ghi chú kỹ thuật:** all-or-nothing; fefo_rank, picked_qty vào evidence.
+    **Phụ thuộc:** E04-06, E04-09.
+    **Gộp thêm (E04-12):** Mỗi lần chạy sinh một allocation_runs append-only với evidence jsonb có một phần tử cho mỗi lô ứng viên và snapshot đầu vào. Kỹ thuật: run không bao giờ bị sửa/xóa (trigger append-only, GAP-007).
+  acceptance:
+  - '3 lô hợp lệ, 2 lô cùng hạn: chọn hạn sớm nhất, cùng hạn chọn received_at sớm hơn, cùng nữa chọn lot_no'
+  - Tổng hợp lệ < qty cho UNALLOCATED/INSUFFICIENT_ELIGIBLE_QTY, không có allocations, qty_allocated không
+    đổi; không lô hợp lệ cho UNALLOCATED/NO_ELIGIBLE_LOT
+  - UPDATE có điều kiện thất bại trả 409 INSUFFICIENT_AVAILABLE_QTY và rollback toàn run; lỗi giả lập
+    ở bước apply không tạo allocation_runs mới, phân bổ cũ còn ACTIVE (SC-006)
+  - Evidence có đúng một phần tử cho mỗi lô ứng viên với step_no/outcome/reason_code/compared như spec
+  - run_seq tăng liên tục trên cùng dòng; UK (order_line_id, run_seq) không bị phá khi chạy song song
+  - UPDATE/DELETE trực tiếp allocation_runs bị trigger chặn
+  - order_lines.current_run_id trỏ đúng run mới nhất và row_version tăng
+  constraint: expiry-rules
+  why_separate: FEFO theo 賞味/消費期限 (BR-FEFO-01) là thứ tự cố định có test riêng.
+- key: E04-13
+  parent: null
+  title: '[F004] API run_allocation (POST allocation-runs) và engine TS dry-run'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - ALG-F004-01
+  - ADR-0007
+  - ADR-0003
+  - BL065
+  - FR-F004-002
+  - FR-F004-401
+  - FR-F004-402
+  - US004
+  - table:allocation_runs
+  depends_on:
+  - E04-06
+  - E04-07
+  - E04-08
+  - E04-09
+  - E04-10
+  - E04-11
+  - E04-12
+  body: |
+    **Mục tiêu:** Giữ bản TS của engine (từ prototype) cập nhật theo 6 bước to-be để UI xem thử kết quả mà không ghi DB, và làm oracle cho parity test.
+    **Phạm vi:** Cập nhật so với prototype: ① so với planned_delivery_date (bằng cũng chặn); thiếu hợp đồng/quy tắc vẫn đánh giá ①–③; thêm cảnh báo BEST_BEFORE_PASSED, DATE_REVERSAL_RISK_INFLIGHT. Dry-run không ghi gì (kể cả USE_BY_BLOCK).
+    **Spec:** ALG-F004-01, ALG-F004-02, A04 (dry_run).
+    **Ghi chú kỹ thuật:** hàm thuần, không I/O; tách file < 200 dòng (steps riêng).
+    **Phụ thuộc:** none (thuần), kết quả dùng ở E04-25.
+    **Gộp thêm (E04-13):** Endpoint dispatcher chạy/chạy lại phân bổ; UNALLOCATED và BUSINESS_REVIEW trả 201 như kết quả nghiệp vụ, không phải lỗi. Kỹ thuật: retry 40P01/40001/55P03 ở tầng service (ADR-0003); map mã lỗi sang message JA.
+  acceptance:
+  - Hàm thuần cho cùng kết quả/evidence như spec trên fixture R-06
+  - ?dry_run=true trả kết quả mô phỏng và không tạo run/allocations/lot_events
+  - Unit test từng bước ①–⑥ và nhánh kiểm mức dòng
+  - Dòng không tồn tại 404; trạng thái sai 409 LINE_NOT_ALLOCATABLE; mọi lỗi có message JA đúng spec
+  - Kết quả ALLOCATED/UNALLOCATED/BUSINESS_REVIEW đều trả 201 với evaluations đủ
+  - Chỉ dispatcher gọi được (403 cho vai trò khác); thiếu Idempotency-Key trả 400
+  - Gửi lại cùng key trả response đã lưu, không sinh run mới
+  constraint: expiry-rules
+  why_separate: Chứa đủ các luật hạn dùng, là oracle chống lệch với bản SQL.
+- key: E04-14
+  parent: null
+  title: '[F004] API xem phân bổ hiện hành và lịch sử các lần chạy'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F004-A05
+  - BL089
+  - FR-F004-102
+  - FR-F004-202
+  - FR-F004-203
+  - FR-F004-204
+  - table:allocation_runs
+  - table:allocations
+  - F004-A06
+  - FR-F004-002
+  depends_on:
+  - E04-12
+  - E04-16
+  body: |
+    **Mục tiêu:** GET /order-lines/{id}/allocation trả dòng + run hiện hành (gồm evidence) + phân bổ ACTIVE/LOADED + trạng thái hiện tại của lô + alerts + actions.
+    **Phạm vi:** alerts[] ALLOCATION_CANCELLED_BY_LOT_STATUS {lot_no, lot_status, cancelled_at} khi phân bổ bị A18 huỷ (BL089); actions {can_run, can_ack_bb, can_cancel} theo vai trò người gọi.
+    **Spec:** F004-A05.
+    **Ghi chú kỹ thuật:** read-only; manager đọc được (A5).
+    **Phụ thuộc:** E04-12, E04-16.
+    **Gộp thêm (E04-14):** Xem mọi lần chạy của một dòng (mới nhất trước) và chi tiết một run đúng cấu trúc A4. Kỹ thuật: prototype chỉ trả run mới nhất.
+  acceptance:
+  - Dòng bị A18 huỷ có alerts chứa mã và lô/trạng thái lô; dòng ở UNALLOCATED
+  - can_run chỉ true cho dispatcher khi trạng thái cho phép; can_ack_bb chỉ true cho qa khi có pick PENDING
+  - Vai trò approver/driver/it_admin nhận 403
+  - Sau 3 lần chạy danh sách có 3 run theo run_seq giảm dần
+  - Chi tiết run cũ giữ nguyên evidence tại thời điểm chạy dù hợp đồng/quy tắc đã đổi
+  - Run không tồn tại trả 404
+  constraint: none
+- key: E04-15
+  parent: null
+  title: '[F004] API xác nhận lô quá 賞味期限 (best-before-ack) bởi 品質管理'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A07
+  - BL069
+  - FR-F004-601
+  - US005
+  - table:allocations
+  - Q08
+  depends_on:
+  - E04-08
+  body: |
+    **Mục tiêu:** QA ghi xác nhận kèm lý do để lô quá 賞味期限 được bốc (F005 BL097 chặn tới khi xác nhận).
+    **Phạm vi:** chỉ allocations.status=ACTIVE và bb_ack_status=PENDING; KHÔNG áp dụng cho 消費期限. Maker-checker chưa yêu cầu (Q08 mở).
+    **Spec:** F004-A07; reason 10–500 ký tự; lỗi 409 BB_ACK_NOT_PENDING, 422 REASON_REQUIRED.
+    **Ghi chú kỹ thuật:** UPDATE bb_ack_status=ACKED, bb_ack_by/reason/at; audit_log BB_ACK; Idempotency-Key.
+    **Phụ thuộc:** E04-08.
+  acceptance:
+  - QA xác nhận pick PENDING thành ACKED và lưu người/lý do/giờ
+  - Lý do < 10 ký tự trả 422 REASON_REQUIRED
+  - Pick không PENDING hoặc USE_BY trả 409 BB_ACK_NOT_PENDING
+  - Vai trò khác qa nhận 403; có audit_log BB_ACK
+  constraint: expiry-rules
+  why_separate: Nhánh xác nhận 賞味期限 có người chịu trách nhiệm, tách khỏi hard stop 消費期限.
+- key: E04-16
+  parent: null
+  title: '[F004] fn_release_allocations_for_lot: gỡ phân bổ khi lô rời trạng thái available'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  spec_refs:
+  - F004-A18
+  - BL089
+  - SM-F004-01
+  - ADR-0003
+  - GAP-021
+  - table:allocations
+  - table:order_lines
+  - table:lots
+  depends_on: []
+  body: |
+    **Mục tiêu:** Một helper duy nhất để F003 (và qua F003 là F008/F009) gỡ phân bổ ACTIVE của lô bị 隔離/保留; dòng đơn về UNALLOCATED/LOT_STATUS_CHANGED.
+    **Phạm vi:** Phân bổ LOADED KHÔNG gỡ, chỉ trả danh sách loaded_warnings (F003 ghi ALLOCATION_LOADED_WARNING; F005 chặn khi 出荷確定). Gọi lặp trả mảng rỗng (idempotent). Không feature nào tự UPDATE allocations.
+    **Spec:** BL089; output {released[], loaded_warnings[]}.
+    **Ghi chú kỹ thuật:** người gọi đã khóa order_lines rồi lô; hàm chỉ khóa allocations; nếu thấy phân bổ ACTIVE của dòng chưa khóa thì SELECT … FOR UPDATE NOWAIT, 55P03 thì raise để API thử lại (≤3 lần), không chờ khóa dòng khi đang giữ lô.
+    **Phụ thuộc:** E03 (change_lot_status gọi hàm này), E14 (GAP-021).
+  acceptance:
+  - 'Lô ACTIVE phân bổ cho 2 dòng bị cách ly: cả 2 phân bổ CANCELLED (LOT_STATUS_CHANGED), qty_allocated
+    trả lại, 2 dòng về UNALLOCATED'
+  - Phân bổ LOADED nằm trong loaded_warnings và không bị đổi
+  - Gọi lần hai không đổi gì, trả mảng rỗng
+  - Trường hợp NOWAIT thất bại rollback cả giao dịch đổi trạng thái lô và được thử lại
+  - Test song song với run_allocation cùng SKU không deadlock
+  constraint: none
+- key: E04-17
+  parent: null
+  title: '[F004] API resolve mục 業務確認 (lý do hợp đồng và lý do F002/F013)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:expiry-rules
+  - constraint:traceability-legal
+  spec_refs:
+  - F004-A11
+  - BL074
+  - BL084
+  - BL085
+  - FR-F004-403
+  - US141
+  - SM-F004-02
+  - table:business_review_items
+  depends_on:
+  - E04-13
+  - E04-05
+  body: |
+    **Mục tiêu:** 営業事務 giải quyết mục AGREEMENT_MISSING / AGREEMENT_RULE_MISSING sau khi hợp đồng đã sửa và được duyệt; hệ thống chạy lại phân bổ trong cùng giao dịch.
+    **Phạm vi:** BL085 vai trò = assigned_role (BR_ROLE_MISMATCH 403); BL084 hợp đồng tồn tại, window_rule không NULL, ACTIVE tại planned_delivery_date (BR_PRECONDITION_NOT_MET 422). Gọi A4 trigger BR_RESOLVE; kết quả UNALLOCATED mới vẫn đóng mục; nếu A4 trả BUSINESS_REVIEW thì rollback 409 BR_STILL_REQUIRED.
+    **Spec:** A11; lỗi BR_ALREADY_CLOSED, NOTE_REQUIRED; resolution_type RE_ALLOCATED.
+    **Ghi chú kỹ thuật:** SELECT item FOR UPDATE; ghi resolution_run_id; một giao dịch với run_allocation.
+    **Phụ thuộc:** E04-13, E04-05.
+    **Gộp thêm (E04-17):** QA/営業事務 đóng mục BEEF_ID_INVALID, RICE_TRACE_FIELDS_MISSING, DATE_AMBIGUOUS, CUSTOMER_CODE_CHANGED với resolution_type hợp lệ theo bảng lý do. Kỹ thuật: cùng khung kiểm vai trò/ghi chú/đóng một lần với E04-17; không đệm số 0 vào mã bò.
+  acceptance:
+  - Hợp đồng đang PENDING_APPROVAL hoặc chưa có quy tắc trả 422 BR_PRECONDITION_NOT_MET (SC-008)
+  - Lý do hợp đồng giải quyết thành công trả 200 với allocation A4, mục RESOLVED kèm resolution_run_id;
+    run lỗi thì mục vẫn OPEN (rollback cả hai)
+  - 'Hai người giải quyết đồng thời: người sau nhận 409 BR_ALREADY_CLOSED'
+  - Sai vai trò trả 403 BR_ROLE_MISMATCH; thiếu note trả 422 NOTE_REQUIRED
+  - BEEF_ID_INVALID chỉ nhận CORRECTED/REJECTED; ACCEPTED bị từ chối 422
+  - DATE_AMBIGUOUS nhận ACCEPTED/REJECTED/DUPLICATE và yêu cầu ghi chú
+  - Mục lý do F002/F013 không gọi run_allocation (resolution_run_id null)
+  constraint: expiry-rules
+  why_separate: Nhánh giải quyết có chạy lại engine với quy tắc 商慣行; tách khỏi nhánh dữ liệu truy xuất.
+    Mục liên quan truy xuất bắt buộc theo luật (gạo, bò); cấm tự suy đoán/đệm mã.
+- key: E04-18
+  parent: null
+  title: '[F004] Màn SCR022: khung kết quả phân bổ, nút chạy/chạy lại, lịch sử, cảnh báo'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  spec_refs:
+  - SCR022
+  - F004-A04
+  - F004-A05
+  - F004-A06
+  - BL073
+  - BL089
+  - PERM042
+  - PERM043
+  - FR-F004-102
+  - US004
+  depends_on:
+  - E04-13
+  - E04-14
+  body: |
+    **Mục tiêu:** Dispatcher chạy/chạy lại phân bổ và thấy ngay băng kết quả, hợp đồng 契約ルール（商慣行）, version DELIVERY_WINDOW, mốc 日付逆転, lịch sử run.
+    **Phạm vi:** E01–E13 và E16 của SCR022; ma trận vai trò (nút E08 chỉ dispatcher; vai trò không có quyền thấy trang 403); xem run cũ ở chế độ chỉ đọc (MSG-022-25).
+    **Spec:** SCR022 §3–§7; các MSG-022-06…09, 12…19, 21, 22, 25, 28.
+    **Ghi chú kỹ thuật:** route /orders/{lineId}/allocation?run=; sinh Idempotency-Key mỗi lần bấm; hiển thị MSG-022-13 khi ALLOCATION_BUSY.
+    **Phụ thuộc:** E04-13, E04-14, E04-14.
+  acceptance:
+  - Chạy xong hiển thị đúng băng ✓引当済 / ✕引当不可 + lý do / ⚠業務確認待ち và link sang SCR023 (E13)
+  - E05 hiển thị 'ルール未設定' hoặc '契約なし' khi thiếu dữ liệu; nhãn luôn nêu 商慣行
+  - E07 luôn hiện; MSG-022-19 khi chưa có lịch sử cùng khách–SKU, không bao giờ hiện lịch sử khách khác
+  - 'Chọn run cũ: banner MSG-022-25, ẩn nút chạy'
+  - Alert MSG-022-17 hiện khi phân bổ bị huỷ do lô隔離/保留; MSG-022-18 cho rủi ro in-flight
+  constraint: none
+- key: E04-19
+  parent: null
+  title: '[F004] Màn SCR022: bảng lô được chọn, dialog 賞味期限確認/hủy, bằng chứng loại trừ'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - constraint:expiry-rules
+  spec_refs:
+  - SCR022
+  - F004-A07
+  - F004-A08
+  - BL069
+  - BL088
+  - PERM044
+  - PERM048
+  - MSG-022-11
+  - MSG-022-20
+  - MSG-022-26
+  - FR-F004-203
+  - FR-F004-204
+  - BL065
+  - BL066
+  - BL072
+  - BL076
+  - ADR-0007
+  depends_on:
+  - E04-15
+  - E04-04
+  - E04-18
+  body: |
+    **Mục tiêu:** Hiển thị bảng E14 (thứ tự FEFO, lô, hạn + loại, SL, vị trí, cảnh báo 賞味, trạng thái xác nhận); QA xác nhận 賞味期限 có lý do; dispatcher hủy dòng chưa bốc.
+    **Phạm vi:** Dialog R7 (E20 10–500 ký tự, E21) chỉ hiện cho qa với pick PENDING; dialog R8 hủy (E22 mã lý do, E23 bắt buộc khi その他, E24).
+    **Spec:** SCR022 E14, E15, E20–E24; MSG-022-23, 24, 26, 27.
+    **Ghi chú kỹ thuật:** 消費期限 không bao giờ có nút xác nhận hoặc override.
+    **Phụ thuộc:** E04-15, E04-04, E04-18.
+    **Gộp thêm (E04-19):** Người dùng thấy mỗi lô ứng viên bị loại ở bước nào, so giá trị gì với quy tắc version nào (E18, E19), có bộ lọc 除外のみ (E17) và chú giải ①–⑥ (E16). Kỹ thuật: nhiều lô thì phân trang/ảo hóa; không tự tính lại ở client, chỉ hiển thị evidence.
+  acceptance:
+  - Nút 賞味期限確認 chỉ hiện với qa và pick PENDING; dispatcher chỉ thấy nhãn 確認待ち
+  - Lý do < 10 ký tự hiện MSG-022-20 và nút bị khóa
+  - 'Hủy: その他 bắt buộc ghi chú (MSG-022-24); dòng có lô 積込済 hiển thị lỗi 409 đúng message'
+  - Không có control nào cho phép bỏ qua lô 消費期限 (kiểm bằng review UI)
+  - Mỗi bước ①–⑤ hiển thị đúng mẫu so sánh và message tương ứng
+  - Lô 判定不可 (REVIEW_REQUIRED) hiển thị lý do hợp đồng
+  - Bật E17 chỉ còn lô bị loại / 判定不可
+  - Run cũ hiển thị evidence nguyên trạng
+  constraint: expiry-rules
+  why_separate: Hiển thị ranh giới 消費期限 (cứng) / 賞味期限 (xác nhận có lý do) trên UI. Là bằng chứng giải
+    thích của luật 消費期限/日付逆転/商慣行 cần đối chiếu thủ công với R-06.
+- key: E04-20
+  parent: null
+  title: '[F004] Màn SCR023: danh sách hàng đợi, bộ lọc và panel giải quyết'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  spec_refs:
+  - SCR023
+  - F004-A09
+  - BL085
+  - FR-F004-205
+  - FR-F004-602
+  - US141
+  - F004-A10
+  - F004-A11
+  - BL084
+  - FR-F004-403
+  - MSG-023-02
+  - MSG-023-03
+  - MSG-023-04
+  - MSG-023-05
+  depends_on:
+  - E04-05
+  - E04-17
+  body: |
+    **Mục tiêu:** 営業事務/品質管理 thấy mục thuộc vai trò mình, mục sắp trễ, và lọc theo trạng thái, lý do, vai trò, tuổi.
+    **Phạm vi:** E01–E09, E21 (tự tải lại 60 giây); ký hiệu ●/▲/◆ theo OK/注意/至急; MSG-023-01, 10, 11.
+    **Spec:** SCR023 §3; mặc định E04 'mine' bật cho sales_ops/qa.
+    **Ghi chú kỹ thuật:** route /business-review?selected=.
+    **Phụ thuộc:** E04-05.
+    **Gộp thêm (E04-20):** Xem bằng chứng lúc mở, trạng thái hiện tại của điều kiện gốc, hướng dẫn xử lý theo lý do (link SCR004/SCR012), và giải quyết kèm loại + ghi chú. Kỹ thuật: xử lý 409 BR_ALREADY_CLOSED bằng MSG-023-08 và tải lại.
+  acceptance:
+  - Bộ đếm 未対応/注意/至急 khớp counts của API
+  - Mặc định lọc theo vai trò của tôi cho sales_ops/qa; role khác tắt
+  - Mục đỏ hiển thị nhắc MSG-023-11 (giờ trễ + số ngày tới ngày giao)
+  - dispatcher/auditor chỉ xem, không có nút 対応
+  - Nút 解決する bị khóa khi precondition_met=false và hiển thị MSG-023-05/06
+  - Giải quyết xong hiển thị MSG-023-03 (ALLOCATED) hoặc MSG-023-04 (UNALLOCATED kèm lý do)
+  - Mục F002/F013 chỉ liệt kê resolution_type hợp lệ và không hiển thị kết quả phân bổ
+  - Sai vai trò hoặc mục đã đóng hiển thị đúng message
+  constraint: none
+- key: E04-21
+  parent: null
+  title: '[F004] API tra lịch sử giao và xin reversal'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A14
+  - FR-F004-003
+  - FR-F004-206
+  - DR-HIST-01
+  - table:delivery_history
+  - view:v_effective_delivery_history
+  - F004-A15
+  - BL087
+  - FR-F004-603
+  - US142
+  - table:approvals
+  - GAP-027
+  depends_on:
+  - E04-11
+  body: |
+    **Mục tiêu:** Tra delivery_history theo khách, SKU, khoảng ngày; include_reversed mặc định true; mỗi dòng có is_basis (đang là mốc 日付逆転 theo fn_date_reversal_basis), reversal và pending_reversal.
+    **Phạm vi:** chỉ đọc; vai trò sales_ops, dispatcher, qa, approver, auditor.
+    **Spec:** A14.
+    **Ghi chú kỹ thuật:** đúng một dòng is_basis cho mỗi cặp (hoặc nhiều dòng cùng thời điểm hoàn tất theo BL077).
+    **Phụ thuộc:** E04-11.
+    **Gộp thêm (E04-21):** 営業事務 lập yêu cầu đảo một dòng lịch sử sai kèm mã lý do + mô tả; chưa đảo cho đến khi approver khác duyệt. Kỹ thuật: dùng API tạo approvals của F001; Idempotency-Key.
+  acceptance:
+  - Dòng đã đảo trả reversal {reason_code, reason, actor_name, approved_by_name, approved_at}
+  - is_basis trùng với kết quả fn_date_reversal_basis
+  - pending_reversal=true khi có yêu cầu PENDING
+  - Lọc include_reversed=false loại dòng đã đảo
+  - 'Tạo yêu cầu trả 201 {approval_id, status: PENDING_APPROVAL}'
+  - Dòng đã đảo trả 409 ALREADY_REVERSED; có PENDING trả 409 REVERSAL_PENDING
+  - reason_text < 10 ký tự trả 422 REASON_REQUIRED
+  - Chỉ sales_ops được gọi; có audit_log
+  constraint: expiry-rules
+  why_separate: Hiển thị mốc 日付逆転 để người dùng đối soát rule.
+- key: E04-22
+  parent: null
+  title: '[F004] fn_apply_delivery_reversal và fn_record_accepted_delivery'
+  layer: db
+  role: BE
+  labels:
+  - layer:db
+  - role:be
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A16
+  - BL087
+  - FR-F004-404
+  - US142
+  - ADR-0003
+  - ADR-0009
+  - table:delivery_reversals
+  - table:approvals
+  - GAP-027
+  - F004-A17
+  - BL086
+  - FR-F004-003
+  - INT-F004-01
+  - DR-HIST-01
+  - table:delivery_history
+  - GAP-050
+  depends_on:
+  - E04-21
+  - E04-11
+  body: |
+    **Mục tiêu:** Khi F001 chuyển approvals DELIVERY_REVERSAL sang APPROVED, ghi delivery_reversals (append-only, đảo một lần) để dòng đó thôi làm mốc 日付逆転.
+    **Phạm vi:** approvals.decided_by <> requested_by (CHECK); lấy advisory ALLOC_PAIR (khách, SKU) TRƯỚC mọi khóa hàng nghiệp vụ (hàng approvals đã khóa bởi F001, tầng 0). KHÔNG tự chạy lại phân bổ; trả danh sách dòng đơn cùng cặp ở ALLOCATED/UNALLOCATED/BUSINESS_REVIEW cho UI. REJECTED thì không ghi gì.
+    **Spec:** A16; cơ chế callback từ F001 là [INFERRED], xem gaps.
+    **Ghi chú kỹ thuật:** audit_log DELIVERY_REVERSAL_APPLY; unique delivery_history_id.
+    **Phụ thuộc:** E04-21, E04-11, E01 (callback).
+    **Gộp thêm (E04-22):** Hàm POD của F006 (và F013 với source=MIGRATION) gọi để ghi một delivery_history cho mỗi phân bổ LOADED của dòng đơn DISPATCHED; dòng → DELIVERED. Kỹ thuật: lấy advisory ALLOC_PAIR cùng khóa với người gọi (no-op nếu đã giữ).
+  acceptance:
+  - Approver = requester bị CHECK chặn (SC-007), F001 báo 申請者本人は承認できません
+  - 'Duyệt khác người: mốc ⑤ đổi ngay ở run sau (dòng biến khỏi view hiệu lực)'
+  - Gọi hai lần với cùng approval không tạo reversal thứ hai
+  - 'Kiểm thứ tự khóa: không deadlock với run_allocation/complete_pod cùng cặp'
+  - Dòng có 2 phân bổ LOADED sinh 2 dòng delivery_history với cùng delivered_at
+  - Gọi lại cùng pod_id không tạo dòng thứ hai
+  - Dòng không ở DISPATCHED bị từ chối
+  - Sau ghi, mốc ⑤ của cặp = lô vừa giao (test ở run kế tiếp)
+  constraint: expiry-rules
+  why_separate: Reversal làm thay đổi mốc 日付逆転 và cần maker-checker; sai khóa làm mốc đổi giữa lúc đánh
+    giá. Là nguồn duy nhất của mốc 日付逆転; lệch khóa hoặc ghi sai làm hỏng luật.
+- key: E04-23
+  parent: null
+  title: '[F004] Màn SCR024: tra lịch sử giao và dialog xin đảo dòng (reversal)'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  spec_refs:
+  - SCR024
+  - F004-A14
+  - F004-A15
+  - FR-F004-206
+  - FR-F004-603
+  - BL087
+  - US142
+  depends_on:
+  - E04-21
+  body: |
+    **Mục tiêu:** Tra theo khách/SKU/khoảng ngày, thấy dòng nào đang là mốc, dòng đã đảo, và xin đảo kèm mã lý do + mô tả.
+    **Phạm vi:** SCR024 chỉ có mô tả ngắn trong functional-spec (không có screen spec); tiêu chí lấy từ A14/A15 (xem gaps). Màn duyệt của approver thuộc F001.
+    **Spec:** A14, A15.
+    **Ghi chú kỹ thuật:** hiển thị trạng thái PENDING, ALREADY_REVERSED; sau khi reversal được duyệt hiển thị gợi ý chạy lại phân bổ cho dòng cùng cặp.
+    **Phụ thuộc:** E04-21, E04-21.
+  acceptance:
+  - Dòng mốc hiện badge; dòng đã đảo hiện lý do và người duyệt
+  - Dialog xin đảo bắt buộc mã lý do và mô tả ≥ 10 ký tự
+  - Dòng PENDING/đã đảo không còn nút xin đảo
+  - Chỉ sales_ops thấy nút xin đảo
+  constraint: none
+- key: E04-24
+  parent: null
+  title: '[F004] Ma trận quyền, Idempotency-Key, audit_log cho mọi API F004 (A0)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  spec_refs:
+  - F004-A00
+  - FR-F004-601
+  - FR-F004-602
+  - FR-F004-603
+  - BL081
+  - PERM042
+  - PERM043
+  - PERM044
+  - PERM048
+  - table:idempotency_keys
+  - table:audit_log
+  depends_on: []
+  body: |
+    **Mục tiêu:** Mọi API F004 kiểm phiên + vai trò trước khi đọc tài nguyên, API ghi bắt buộc Idempotency-Key và ghi audit_log.
+    **Phạm vi:** Cấu hình quyền order.read/write, allocation.run/bb_ack, br.read/resolve, history.read/reversal_request, approval.decide(DELIVERY_REVERSAL) theo ma trận; it_admin/master_admin/driver không có quyền; thiếu key 400 IDEMPOTENCY_KEY_REQUIRED; lỗi chung 401/403; envelope {error:{code,message,details},correlation_id}. Idempotency giữ 24 giờ, cùng key khác hash trả 409.
+    **Spec:** A0, BL081.
+    **Ghi chú kỹ thuật:** dùng middleware withAuth/idempotency của E12; ở đây chỉ gắn quyền và test ma trận.
+    **Phụ thuộc:** E12.
+  acceptance:
+  - Bảng test ma trận 8 vai trò × quyền trả đúng 200/403, 403 xảy ra trước khi đọc dữ liệu
+  - API ghi thiếu Idempotency-Key trả 400 với message JA đúng
+  - Mọi API ghi để lại audit_log với actor, action, object, correlation_id, payload_hash
+  - Cùng key khác nội dung trả 409 IDEMPOTENCY_KEY_REUSED
+  constraint: none
+- key: E04-25
+  parent: null
+  title: '[F004] Fixture R-06, test DB engine và parity test TS↔SQL'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A04
+  - ADR-0007
+  - SC-001
+  - SC-002
+  - SC-003
+  - SC-004
+  - ACC-DATE-01
+  - R-06
+  - ADR-0003
+  - ALG-F004-01
+  - SC-006
+  - BL066
+  - BL067
+  - BL074
+  - BL076
+  - BL082
+  depends_on:
+  - E04-06
+  - E04-07
+  - E04-08
+  - E04-09
+  - E04-10
+  - E04-11
+  - E04-12
+  - E04-13
+  body: |
+    **Mục tiêu:** Bộ fixture dùng chung cho test DB và parity: CUS-003/CHI-002 có lịch sử giao hạn 09-20, lô hạn 09-18, CUS-004 không hợp đồng, AGR-008/AGR-014 quy tắc NULL, lô USE_BY = ngày giao, FEFO nhiều lô cùng hạn.
+    **Phạm vi:** Dữ liệu dạng seed/SQL + JSON cho engine TS; không dữ liệu thật. Ví dụ số theo functional-spec §10.
+    **Spec:** SC-001…SC-004, ACC-DATE-01.
+    **Ghi chú kỹ thuật:** dùng mã khách/SKU giả; có thể tái dùng ở E15.
+    **Phụ thuộc:** E01/E03 (schema master và lô).
+    **Gộp thêm (E04-25):** Chứng minh hai bản engine cho cùng status, reason, bước loại và picks trên toàn bộ fixture. Kỹ thuật: chạy trong CI; khác biệt làm test đỏ.
+    **Gộp thêm (E04-25):** Bộ test DB bảo vệ hành vi: R-06 Ca 1–3, USE_BY_BLOCK đúng 1 lần/run, lỗi giả lập khi apply, trạng thái không cho chạy lại. Kỹ thuật: test ở lớp DB function là đủ cho logic; API test ở E04-13.
+  acceptance:
+  - Fixture nạp được vào DB test và engine TS cùng nội dung; mỗi ca R-06 có kết quả mong đợi ghi sẵn (status,
+    reason, bước, lô được chọn)
+  - Có ca USE_BY bằng hạn, BEST_BEFORE cùng hạn, lô quarantine, lô sai dải nhiệt
+  - Bảy mã lý do lô (USE_BY_REACHED … DATE_REVERSAL) đều có ca test DB pass
+  - Lỗi giả lập ở bước apply không để lại run mới và phân bổ cũ còn ACTIVE
+  - API không có đường nào bỏ USE_BY_BLOCK (test hợp đồng API)
+  - 'Parity: mọi ca fixture cho kết quả trùng giữa TS và SQL (status, reason_code, picks, step_no từng
+    lô)'
+  - Đổi một tham số luật ở SQL mà không đổi TS làm test parity đỏ
+  - Parity chạy tự động trong CI, thời gian < 5 phút
+  constraint: expiry-rules
+  why_separate: Ca kiểm chứng bắt buộc của 消費期限/日付逆転/商慣行. Giữ hai bản cài đặt của luật hạn dùng không
+    lệch nhau. Test riêng cho hard stop 消費期限 và 日付逆転.
+- key: E04-26
+  parent: null
+  title: '[F004] Test tải song song: 50 request một lô, không deadlock với F003/F005/F008 (US008)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  spec_refs:
+  - F004-A04
+  - F004-A18
+  - US008
+  - SC-005
+  - BL081
+  - ADR-0003
+  - NFR-PERF-01
+  depends_on:
+  - E04-06
+  - E04-07
+  - E04-08
+  - E04-09
+  - E04-10
+  - E04-11
+  - E04-12
+  - E04-13
+  - E04-16
+  body: |
+    **Mục tiêu:** Chứng minh không over-allocation và không deadlock chéo module theo thứ tự khóa ADR-0003 §2.7.
+    **Phạm vi:** 50 yêu cầu song song trên một lô 10 đơn vị; hai yêu cầu 8 đơn vị trên lô 10 (US008); 20 luồng run_allocation + 5 luồng cách ly hàng loạt + luồng fn_load_scan cùng SKU; đo p95.
+    **Spec:** SC-005, US008, ADR-0003 kiểm chứng.
+    **Ghi chú kỹ thuật:** đo db_retry_total; ghi p95 ≤ 3 giây (NFR-PERF-01).
+    **Phụ thuộc:** E04-06, E04-16, E05 (fn_load_scan), E08.
+  acceptance:
+  - Tổng qty_allocated ≤ khả dụng, không có lỗi 500
+  - 'US008: đúng một run ALLOCATED, run kia UNALLOCATED/INSUFFICIENT_ELIGIBLE_QTY (201)'
+  - Lô bị khóa > 5 giây trả 409 ALLOCATION_BUSY, không có run mới
+  - 0 lỗi 40P01 lọt ra API trong 10 phút tải hỗn hợp
+  constraint: none
+- key: E04-27
+  parent: null
+  title: '[F004] Test tích hợp BR resolve, reversal, vòng đời dòng đơn (SC-007/008)'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - constraint:expiry-rules
+  spec_refs:
+  - F004-A08
+  - F004-A11
+  - F004-A15
+  - F004-A16
+  - F004-A17
+  - SC-007
+  - SC-008
+  - US141
+  - US142
+  - SM-F004-01
+  - SM-F004-02
+  depends_on:
+  - E04-17
+  - E04-22
+  - E04-04
+  body: |
+    **Mục tiêu:** Kiểm chứng luồng dài: hợp đồng sửa → resolve → chạy lại; xin đảo → duyệt → mốc ⑤ lùi; hủy dòng; POD ghi lịch sử.
+    **Phạm vi:** Ca 'sai vai trò', 'hai người cùng giải quyết', 'tự duyệt', 'hợp đồng PENDING', 'hủy dòng có lô LOADED'.
+    **Spec:** SC-007, SC-008, US141, US142, SM-F004-01/02.
+    **Ghi chú kỹ thuật:** cần F001 approvals giả lập thật (không mock logic duyệt).
+    **Phụ thuộc:** các issue nêu trên.
+  acceptance:
+  - Hợp đồng PENDING_APPROVAL → 422 BR_PRECONDITION_NOT_MET; sau duyệt resolve thành công và mục RESOLVED
+  - Approver = requester bị chặn; khác người thì mốc ⑤ của run kế tiếp lùi về dòng hiệu lực trước
+  - Mọi chuyển trạng thái SM-F004-01 đã triển khai đều có ít nhất một test
+  constraint: expiry-rules
+  why_separate: Kiểm chứng sự thay đổi mốc 日付逆転 sau reversal.
+unmapped:
+- spec: F004 trạng thái PICKED (O7)
+  reason: R1.1 — picking task theo zone (FT05-01); R1.0 lấy hàng theo phân bổ ở SCR022
+- spec: F004 các cạnh DELIVERY_REFUSED/UNDELIVERED đi tiếp (giao lại, trả hàng)
+  reason: R1.1 — FT06-05 trả hàng & claim; xử lý thủ công ở R1.0 (điểm mở trong architecture)
+- spec: F004 phân bổ một phần số lượng
+  reason: Ngoài R1.0 — BL080 cấm phân bổ một phần; nhận một phần là R1.1 (F006 D004)
+- spec: F004 migration schema các cột ★ (delivery_term, current_run_id, cancel_reason, row_version, run_seq,
+    trigger, requires_bb_ack, pick_seq, bb_ack_*, item_no, resolution_*...) và GAP-021/024/025/027/030/050
+  reason: Thuộc epic E14 (schema migration/prototype gap) do agent khác phụ trách; E04 chỉ ghi dependency
+- spec: F004 FT04-07 và US-04…US-08 bản LAB-1 trùng mã BL060–BL089
+  reason: Đã phủ bằng BL tương ứng; không có hạng mục riêng
+- spec: F004 màn duyệt reversal của approver (approval.decide DELIVERY_REVERSAL)
+  reason: Thuộc F001 (hàng đợi duyệt dùng chung); E04 chỉ cung cấp A15/A16

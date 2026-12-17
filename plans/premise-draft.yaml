@@ -1,0 +1,147 @@
+# Hàng nháp cho PREMISE.md (3 bảng). Lead gộp vào PREMISE; giả định sprint/team do lead viết.
+spec_changes:
+- id: S-01
+  spec: F001 technical-spec A18 (bảng handler)
+  action: Thêm
+  before_after: Bảng handler chưa có DELIVERY_REVERSAL → thêm dòng DELIVERY_REVERSAL gọi fn_apply_delivery_reversal(p_approval_id) trong cùng giao dịch decide_approval, cùng kiểu với các handler khác của bảng
+  why: 'G-03 (LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:366-374): F004 A16 nói fn_apply_delivery_reversal được F001 gọi khi approvals APPROVED, nhưng bảng handler của F001 A18 không có dòng DELIVERY_REVERSAL và cơ chế gọi (cùng giao dịch hay hàng đợi) chỉ là [INFERRED]. F004 A16 đã định nghĩa hàm nhận phiếu duyệt; chỉ thiếu dòng gọi ở phía F001.'
+  issues: [E01-11, E04-21, E04-22]
+- id: S-02
+  spec: F001 technical-spec A10 và A18 (câu về BL016)
+  action: Sửa
+  before_after: 'A18: ''BL016 chạy ở A10 vào ngày hiệu lực'' → ''BL016 là phép tính khi đọc ở A11 (cùng hàm với SCR023 của F004); A10 và A18 không chạy BL016'''
+  why: 'G-07 (LAB-4/specs/features/F001-master-rule-versions/technical-spec.md:250-260, 290, 380): A18 viết ''BL016 không chạy ở đây mà ở A10 vào ngày hiệu lực'', nhưng A10 không có bước nào cho BL016 và A11 ghi recheck_ready ''tính lúc đọc, không lưu''. A11 là nguồn đã rõ nhất (tính lúc đọc, không lưu); hai câu còn lại cần sửa cho khớp.'
+  issues: [E01-11, E01-13, E01-14]
+- id: S-03
+  spec: SCR012 spec, phần tử E07
+  action: Sửa
+  before_after: E07 'không bắt buộc' → 'bắt buộc, 1-40 ký tự' theo BL020 và schema lots
+  why: 'G-10 (LAB-4/specs/screens/SCR012_InboundInspection/spec.md:73): Bảng phần tử SCR012 ghi E07 (仕入先ロット番号) không bắt buộc, trong khi BL020, F002 A4 (supplier_lot_no NOT NULL, 1-40 ký tự) và schema lots đều coi là bắt buộc. BL020 mang DR-LOT-01 nên thắng spec màn hình (thứ tự ưu tiên PREMISE LAB-4 §6).'
+  issues: [E02-03, E02-16]
+- id: S-04
+  spec: F002 functional-spec CAP-03 và F003 functional-spec CAP-02
+  action: Sửa
+  before_after: 'CAP-03: màn SCR012 → SC-17 (SCR017); CAP-02: màn SCR018 → SC-16 (SCR016), theo §6 và cột ''màn hình gọi'' của technical-spec A7'
+  why: 'G-11 (LAB-4/specs/generated/traceability-matrix.md:144-148): F002 CAP-03 ghi màn SCR012 nhưng §6 và A7 nói yêu cầu sửa lô mở từ SC-17; F003 CAP-02 ghi SCR018 nhưng §6 và A7 dùng SC-16. technical-spec A7 của cả hai feature ghi rõ màn gọi; CAP là phần lệch.'
+  issues: [E02-13, E03-08, E03-09, E03-11, E03-12]
+- id: S-05
+  spec: F002 technical-spec INT-020 và F008 raise_deviation
+  action: Sửa
+  before_after: '''Giao dịch độc lập'' (không có trong PostgreSQL) → F002 rollback phiếu rồi tầng service gọi raise_deviation bằng kết nối/giao dịch riêng, sau đó trả 422'
+  why: 'G-14 (LAB-4/specs/features/F002-inbound-receiving/technical-spec.md: A4 BL024, INT-020): Spec yêu cầu raise_deviation chạy trong giao dịch riêng trước khi F002 trả 422, nhưng PostgreSQL không có autonomous transaction; nếu cùng giao dịch thì rollback xóa mất 逸脱. Giữ nguyên yêu cầu của spec (逸脱 phải còn sau rollback), chỉ đổi cơ chế thực hiện.'
+  issues: [E02-10, E08-10]
+- id: S-06
+  spec: F002 technical-spec mục 4.2 (lots) và confirm_inbound
+  action: Thêm
+  before_after: confirm_inbound không set quarantined_by → set lots.quarantined_by/at = người kiểm khi tạo lô quarantine; ALG-041 chỉ là đường đọc dự phòng
+  why: 'G-15 (LAB-4/specs/features/F003-inventory-lot-status/technical-spec.md: ALG-041, A6 bước 5): ALG-041 lấy người cách ly của lô nhập lệch dải từ receipts.received_by, còn A6 nói F002 truyền người kiểm để set lots.quarantined_by, nhưng F002 confirm_inbound không liệt kê việc set quarantined_by/at khi tạo lô quarantine. A6 bước 5 của F003 đã quy định nguồn dữ liệu; F002 thiếu một dòng ghi.'
+  issues: [E02-09, E03-02, E03-07]
+- id: S-07
+  spec: F005 technical-spec mục 4.6 (HT_SESSION_IDLE_MIN)
+  action: Sửa
+  before_after: HT_SESSION_IDLE_MIN = 15 [INFERRED] → 10 theo ADR-0004 và A0
+  why: 'G-20 (LAB-4/specs/features/F005-outbound-loading/technical-spec.md:354, 410): A0 ghi phiên thiết bị dùng chung hết hạn sau 10 phút không thao tác (ADR-0004) nhưng cấu hình HT_SESSION_IDLE_MIN = 15 [INFERRED]. Hai nguồn lệch nhau, nguồn đã ghi nhận chính sách (ADR-0004) thắng giá trị suy luận.'
+  issues: [E05-13, E12-01]
+- id: S-08
+  spec: F006 technical-spec A3, A1 và bảng mã lỗi; functional-spec BL110
+  action: Sửa
+  before_after: BL110 'LOADED hoặc DISPATCHED' và A3 trả 4xx → chỉ nhận DISPATCHED (khớp SM-F004-01 O10), thêm 422 LINE_NOT_DISPATCHED, A1 trả cờ pod_blocked_reason; complete_pod dùng một bộ mã nghiệp vụ (LINE_REASSIGNED, STOP_REMOVED_FROM_LIVE, LINE_CANCELLED, LINE_ALREADY_DELIVERED) và đường online ghi pod_sync_conflicts như A4
+  why: 'G-22 (LAB-4/specs/features/F006-delivery-pod/technical-spec.md:136-137, 152-153, 231-235, 529-551): BL110 nói ghi POD cho dòng LOADED hoặc DISPATCHED, còn A3 chỉ nhận DISPATCHED và chưa có mã lỗi cho dòng chưa DISPATCHED (OP-X2). OP-11 đã chốt chỉ nhận DISPATCHED; OP-X2 còn thiếu mã lỗi; ADR-0005 yêu cầu POD không được mất.'
+  issues: [E06-05, E06-06, E06-09, E06-20]
+- id: S-09
+  spec: F006 technical-spec A7, A8 và §4.2
+  action: Sửa
+  before_after: ACK_LATE ghi cột trên pods qua approvals → tạo bản ghi pod_sync_conflicts type LATE_SYNC lúc đồng bộ và đóng bằng ACK_LATE; A7 chỉ đọc bảng này
+  why: 'G-23 (LAB-4/specs/features/F006-delivery-pod/technical-spec.md:303, 320, 387-401): A7 lấy LATE_SYNC từ pods.late_sync và late_sync_ack_at IS NULL, A8 ACK_LATE ghi late_sync_ack_by/at ''qua approvals [INFERRED]''. pods append-only (ADR-0009) nên không thể UPDATE; pod_sync_conflicts đã có vòng đời mở/đóng.'
+  issues: [E06-08, E06-10, E06-12, E14-17]
+- id: S-10
+  spec: ADR-0007 §2.1
+  action: Sửa
+  before_after: run_allocation(p_line, p_idem_key, p_actor) → run_allocation(p_line, p_idem_key, p_actor, p_trigger) theo F004 technical-spec A4
+  why: 'G-26 (LAB-4/specs/decisions/ADR-0007 §2.1): ADR-0007 mô tả run_allocation(p_line, p_idem_key, p_actor) còn technical-spec A4 dùng bốn tham số (thêm p_trigger MANUAL|BR_RESOLVE) và dry-run chạy ở engine TS; ADR chưa nói tham số trigger, ảnh hưởng parity test. technical-spec A4 là nguồn chi tiết và đã có p_trigger; ADR cần khớp.'
+  issues: [E04-06, E04-13, E04-25]
+- id: S-11
+  spec: F007 technical-spec A17 (Result) và mục driver_daily_totals
+  action: Sửa
+  before_after: A17 không nêu làm mới → trong cùng transaction làm mới tổng ngày của tài xế/ngày bị ảnh hưởng và đặt cờ cho A18; check_driver_hours_hard tính lại từ driver_work_logs/route_stops dưới khóa DRIVER, driver_daily_totals chỉ phục vụ tóm tắt và 960h (BL143)
+  why: 'G-27 (F007 technical-spec Action Index (A17 Result, A18 trigger)): Kết quả A17 (duyệt điều chỉnh nhật ký) không nêu việc làm mới driver_daily_totals hay xếp A18 chạy lại, dù A18 liệt kê A17 là trigger; chiến lược làm mới driver_daily_totals chưa chốt nên cổng publish SQL có thể đọc số cũ. ADR-0008 yêu cầu cổng dùng cùng timeline với TS; OP-17 đã ghi MV; BL144 liệt kê nguồn timeline.'
+  issues: [E07-22, E07-28, E07-36, E07-37]
+- id: S-12
+  spec: F007 technical-spec (mục 'Thứ tự khóa' từng action ghi) và Action Index
+  action: Thêm
+  before_after: Chưa có dòng thứ tự khóa và hàng work-logs → thêm dòng thứ tự khóa (advisory DRIVER theo driver_id tăng dần, rồi routes, shipments) cho A5, A11, A12, A15, A16 và hàng endpoint work-logs vào Action Index
+  why: 'G-28 (LAB-4/specs/decisions/ADR-0003 §2.7 (dòng 40-67)): Technical-spec F007 thiếu dòng ''Thứ tự khóa'' mà ADR-0003 §2.7 bắt buộc cho mọi function ghi (A12 khóa tuyến của hai tài xế), và Action Index không có hàng cho GET/POST /api/drivers/{code}/work-logs và /work-log-adjustments dù A13-A17 mô tả. ADR-0003 §2.7 bắt buộc; review R-03 yêu cầu thứ tự khóa toàn cục.'
+  issues: [E07-08, E07-10, E07-29, E07-34, E07-35, E07-36]
+- id: S-13
+  spec: F008 technical-spec A7, A8
+  action: Sửa
+  before_after: commit_logger_import đọc S3 trong DB → service parse ở A7 ghi dòng vào bảng staging theo batch_id, RPC chỉ đọc staging và ghi atomic readings + alarm + quarantine
+  why: 'G-33 (F008 technical-spec A8): RPC được mô tả là đọc file từ S3 và phân tích lại tối đa 200.000 dòng; PL/pgSQL không đọc S3 được và ADR-0003 quy định RPC thuần DB. PL/pgSQL không đọc S3; ADR-0003 giữ RPC thuần DB.'
+  issues: [E08-06, E08-07, E08-28, E11-15]
+- id: S-14
+  spec: data-dictionary mục recall_case_lots
+  action: Sửa
+  before_after: Dòng lô × khách → dòng lô × nơi (WAREHOUSE/CUSTOMER) theo technical-spec F009
+  why: 'G-37 (F009 technical-spec (ghi chú S3, ALG-003)): Mô hình recall_case_lots của technical-spec F009 (dòng lô × nơi WAREHOUSE/CUSTOMER) khác data-dictionary (lô × khách); ghi chú trong technical-spec yêu cầu chọn một mô hình. technical-spec F009 là chủ bảng và ALG-003 đối soát theo nơi.'
+  issues: [E09-09, E09-11, E14-21]
+- id: S-15
+  spec: ADR-0001 (quy tắc ranh giới module reporting)
+  action: Sửa
+  before_after: '''reporting chỉ đọc'' → reporting chỉ đọc bảng nghiệp vụ, được ghi integration_jobs, file_objects, audit_log (dữ liệu kỹ thuật)'
+  why: 'G-41 (LAB-4/specs/system/architecture.md:78): Architecture/ADR-0001 nói reporting chỉ đọc nhưng audit export tạo integration_jobs, file_objects và audit_log EXPORT (ghi dữ liệu). Không đổi nguyên tắc, chỉ làm rõ phạm vi để lint ranh giới module (E12-05) không chặn nhầm.'
+  issues: [E10-01, E10-02]
+- id: S-16
+  spec: ADR-0010 §2.1 và data-dictionary §8.6
+  action: Sửa
+  before_after: Hai bộ tên kind/status → dùng data-dictionary (đã có RETRYING), thêm interface ERP_INBOUND_IN, LOGGER_CSV và ERP_INVENTORY_OUT (hoặc đổi tên ERP_SHIPMENT_OUT); logger_imports là bản ghi job thực của logger, SCR046 đọc qua view hợp nhất
+  why: 'G-42 (LAB-4/specs/decisions/ADR-0010-batch-file-integrations-checksum-idempotency.md:30,36): ADR-0010 và data-dictionary đặt tên kind/interface và status khác nhau (ERP_ORDERS_IN vs ERP_ORDER_IN, RECEIVED→LOADED vs QUEUED/SUCCEEDED) và không có giá trị cho logger và file inbound; ADR-0010 nói import logger đi qua integration_jobs và SCR046 còn F008 A1 chỉ dùng file_objects/logger_imports/logger_import_row_errors. Hai nguồn lệch nhau (ADR-0010 và data-dictionary); data-dictionary là nguồn của bảng nên thắng.'
+  issues: [E14-06, E11-01, E11-15, E08-06]
+- id: S-17
+  spec: data-dictionary §8 (sessions), §8.3 (approvals.target_type), §8.4 (file_objects.purpose)
+  action: Thêm
+  before_after: Thiếu bảng sessions, thiếu 7 giá trị target_type, thiếu purpose MIGRATION_SOURCE → thêm bảng sessions (id, user_id, issued_at, expires_at, idle_at, device_class, revoked_at) vào dải V010-V029; mở rộng CHECK target_type theo OP-04; thêm purpose MIGRATION_SOURCE (và MIGRATION_REPORT)
+  why: 'G-46 (LAB-4/specs/decisions/ADR-0004-oidc-rbac-rls-maker-checker.md (§2.1)): data-dictionary thiếu ba thứ các issue đang cần: bảng lưu phiên server-side (ADR-0004 §2.1) và dải V cho nó; giá trị approvals.target_type cho USER_ROLE, PURGE, LEGAL_HOLD, MIGRATION_SIGNOFF, DEVIATION_CLOSE, đóng thu hồi, điều chỉnh giờ làm (OP-04); và file_objects.purpose cho file nguồn migration (migration_batches.source_file_object_id là FK bắt buộc). Các feature F007/F008/F009/F012/F013 đã dùng các giá trị này trong spec của mình (OP-04); review R-05 nêu dangling ref migration.'
+  issues: [E12-01, E14-04, E14-06, E12-06, E12-16, E13-02, E13-11, E08-17, E09-13, E07-36]
+- id: S-18
+  spec: ADR-0011 (quy ước dải V và FK)
+  action: Thêm
+  before_after: Thứ tự FK nghiêm ngặt theo dải → FK đi ngược dải được thêm NOT VALID ở file của dải sau rồi VALIDATE ở V200+; lint dải V (E14-29) cho phép ngoại lệ có chú thích
+  why: 'G-56 (LAB-4/specs/decisions/ADR-0011-schema-migration-and-cutover.md:43-56): ADR-0011 xếp file_objects ở V010-V029 trước devices (V038) nhưng file_objects.device_code FK devices; nhiều cột *_by, pods.deviation_id, loading_checks.deviation_id trỏ tới bảng ở dải sau. Dùng đúng cơ chế expand-contract NOT VALID mà ADR-0011/E14-25 đã có; review R-06 yêu cầu thứ tự và rollback rõ.'
+  issues: [E14-06, E14-25, E14-29]
+assumptions:
+- {id: A-01, assumption: 'Rút yêu cầu đổi loại hạn đưa phiếu nhập về OVERRIDE_REJECTED kèm ghi chú CANCELLED_BY_REQUESTER (người kiểm nhập lại bằng key mới); rút yêu cầu sửa lô chỉ chuyển approvals sang CANCELLED, lô không đổi. [INFERRED]', open_in_spec: F001 A20 chỉ nêu rút về DRAFT; SM-020 (F002) không có trạng thái cho nhánh rút của hai target này. (G-01), impact: 'E01-11, E02-12, E02-13, E03-07, E03-10: nhánh cancel có tiêu chí riêng; nếu thêm trạng thái SM-020 mới thì E02-12 thêm một cạnh trạng thái và test.'}
+- {id: A-02, assumption: 'Theo spec F001: MFA bắt buộc cho mọi lần gọi A18, không phân biệt target_type; danh sách role cần MFA nằm ở cấu hình MFA_REQUIRED_ROLES để nới lỏng không phải sửa code.', open_in_spec: F001 A18 (mfa cho mọi approval) lệch với ADR-0004 mục 5 (MFA cho role đặc quyền). (G-06), impact: 'E01-11, E02-12, E03-07, E12-02: test MFA chạy cho cả warehouse_lead; đổi chính sách chỉ đổi cấu hình, không đổi độ lớn.'}
+- {id: A-03, assumption: 'DRIVER_LEGAL_BASELINE là hằng số trong hàm SQL check_driver_params, kèm bộ fixture JSON dùng chung và parity test TS-SQL (E01-05); luật đổi thì sửa hằng số bằng migration có review, không bằng rule version.', open_in_spec: F001 ALG-002 (TS) không nói nguồn baseline cho bản SQL ở A18. (G-08), impact: 'E01-03, E01-05, E01-11: thêm bộ fixture và parity test; nếu baseline đi vào bảng cấu hình thì E14 thêm một bảng.'}
+- {id: A-04, assumption: 'R1.0 chỉ làm SCR017 mức tra cứu tồn cơ bản và chi tiết lô (lối vào SCR018 và form sửa lô); FT03-05 nâng cao giữ R1.1. Không tạo cạnh SC-12 → SC-13; SCR013 chỉ vào từ menu. [INFERRED]', open_in_spec: 'screen-list gắn SCR017 R1.0 [INFERRED] nhưng FT03-05 là P1; screen-flow để cạnh SC-12 → SC-13 ''cần chốt''. (G-12)', impact: 'E03-11 (phạm vi SCR017 cơ bản) và E02-18 (lối ra sau xác nhận nhập): giữ độ lớn của hai issue ở mức tra cứu cơ bản, không có issue điều hướng SC-13.'}
+- {id: A-05, assumption: 'Mỗi lần quét sai dải tạo một 逸脱 ZONE_MISMATCH mới (đó là sự kiện thật ở cửa nhập); F008 có thể gộp theo (location, khoảng thời gian) sau. [INFERRED]', open_in_spec: F002 A4 không nói idempotency cho nhánh không tạo receipt. (G-13), impact: 'E02-10, E08-10: nhiều 逸脱 cho một sự cố lặp; test đếm bản ghi; gộp bản ghi (nếu F008 muốn) thêm một nhánh logic nhỏ.'}
+- {id: A-06, assumption: 'Middleware Idempotency có cờ theo route: bật cho route ghi, tắt cho dry-run A3 và mọi GET.', open_in_spec: F001 A0 'mọi POST/PATCH' lệch với F002 A3 (POST read-only không cần key). (G-16), impact: 'E01-01, E02-08, E12-12: thêm một cờ cấu hình và test cho route miễn; không đổi độ lớn đáng kể.'}
+- {id: A-07, assumption: 'Phân bổ đổi sau publish: allocations mới/hủy được ghi nhận, shipment đã LOADING trở đi từ chối đổi (LINE_HAS_LOADED_LOT); với shipment còn OPEN thì điều phối phải publish lại tuyến để đồng bộ shipment_id. Không có đồng bộ ngầm. [INFERRED]', open_in_spec: F004 A4/A8/A18 và F005 A7 không nói shipment/route được cập nhật thế nào sau publish. (G-19), impact: 'E05-01, E04-06, E04-04, E07-29: thêm trường hợp ''phân bổ đổi sau publish'' vào test; nếu khách muốn đồng bộ tự động thì E05-01 thêm một hàm đồng bộ.'}
+- {id: A-08, assumption: 'MSG-026-02 hiện khi A2/A3/A4/A5 trả 409 SHIPMENT_STALE hoặc 出荷便 đã CANCELLED/đổi xe; BL091 tách thành BL091a (xe không có trong master) và BL091b (dải nhiệt xe). A5 ghi lot_events USE_BY_BLOCK (context DISPATCH) như A3 rồi rollback. [INFERRED]', open_in_spec: F005 A1/A3 không có mã lỗi cho MSG-026-02; A5 không nói ghi sự kiện cho hard stop thứ ba. (G-21), impact: 'E05-14, E05-15, E05-11: thêm ánh xạ lỗi sang thông điệp và một sự kiện kiểm toán; độ lớn gần như không đổi.'}
+- {id: A-09, assumption: 'Mã finding năm và mức gần ngưỡng đặt theo mẫu tên hiện có [INFERRED] và DESIGN xác nhận trước khi đóng bộ test chung; A2 hiển thị mọi finding theo mức (VIOLATION trước WARNING) rồi theo thứ tự BL, lý do đầu của cổng là VIOLATION đầu tiên; ROUTE_EMPTY gắn vào A5 và A11 khi tuyến không có điểm dừng.', open_in_spec: 'F007 bảng mã finding/lỗi thiếu mã cho giới hạn năm, mức gần ngưỡng và gắn ROUTE_EMPTY; A2 không nêu thứ tự. (G-29)', impact: 'E07-12, E07-19, E07-20, E07-08, E07-29, E07-04: đổi tên mã/thứ tự chỉ sửa fixture và message, không đổi độ lớn.'}
+- {id: A-10, assumption: 'input_hash = SHA-256 của JSON chuẩn hóa: khóa sắp tăng, thời gian ISO theo JST, số nguyên phút; chuẩn hóa này nằm trong bộ fixture parity TS-SQL. [INFERRED]', open_in_spec: ADR-0008 nêu input_hash nhưng không định nghĩa chuẩn hóa đầu vào. (G-30), impact: 'E07-21, E07-23, E07-31: parity test thêm một nhóm fixture cho hash; độ lớn E07-21 không đổi.'}
+- {id: A-11, assumption: 'Tạo/xem bản ghi sổ vệ sinh, khách thăm, tài xế bằng API theo cột của haccp_records; nội dung form theo FORM-HACCP-01 khi khách cung cấp mẫu, tạm đánh dấu [INFERRED].', open_in_spec: F008 không có action tạo bản ghi cho FT08-06; FORM-HACCP-01 không có trong spec. (G-34), impact: 'E08-21, E08-22, E08-27: độ lớn phụ thuộc số trường form; nếu mẫu khách phức tạp hơn cột haccp_records thì E08-21 tăng.'}
+- {id: A-12, assumption: 'Giá trị 15 phút là mặc định của cấu hình alarm_sla_minutes (không hard-code, nhãn temp-zones); job purge BL186 do E12 cài trong E12-16, không phải issue F008.', open_in_spec: BL186 không có action F008; BL189 ghi 15 phút nhưng cấu hình alarm_sla_minutes đứng riêng. (G-36), impact: 'E08-14, E08-13, E12-16: E12-16 nhận thêm job purge reading; E08 không có issue cho BL186.'}
+- {id: A-13, assumption: 'Dùng công thức ALG-003 hiện tại, lưu formula_version trên hồ sơ để tính lại khi khách đổi công thức; hàm đối soát là hàm thuần. [INFERRED]', open_in_spec: 'F009 ALG-003 ghi Q12-ASSUMPTION-1, chưa có xác nhận của khách. (G-38)', impact: 'E09-09, E09-12, E09-13: đổi công thức chỉ đổi hàm thuần và test; độ lớn không đổi.'}
+- {id: A-14, assumption: 'Chuỗi theo (partition tháng, category) hoặc bỏ chuỗi toàn cục và thay bằng hash từng dòng + job ký đối soát hằng ngày; chọn trước E12-10 và đo ảnh hưởng ở E15-09. [INFERRED]', open_in_spec: 'data-dictionary đánh dấu prev_hash/row_hash [INFERRED] và không nêu phạm vi chuỗi. (G-47)', impact: 'E12-10, E14-05, E15-09: chuỗi toàn cục làm ghi tuần tự (nguy cơ vượt p95 ≤3 giây); chuỗi theo partition/hash từng dòng giữ độ lớn của E12-10.'}
+- {id: A-15, assumption: Mỗi epic feature F001-F009 tự chuyển service của mình sang tầng db mới và khung module; E12 chỉ cung cấp tầng (E12-04) và khung (E12-05)., open_in_spec: ADR-0001 T1/ADR-0002 T2 không nêu ai chuyển từng service. (G-48), impact: 'E12-04, E12-05 chỉ cung cấp tầng/khung; công chuyển service nằm trong các issue feature (E01-E09), không có issue E12 riêng.'}
+- {id: A-16, assumption: UAT chạy trên môi trường staging (dữ liệu che); nếu khách cần môi trường UAT riêng thì thêm một môi trường vào E12-25., open_in_spec: OPS-ENV-01 (4 môi trường) lệch với ADR-0002 (3 môi trường). (G-50), impact: 'E12-25, E15-14: một môi trường UAT riêng thêm khoảng một bộ Terraform/CI nhưng không đổi các issue khác.'}
+- {id: A-17, assumption: 'Prefix/suffix và ngưỡng thời gian giữa phím nằm trong file cấu hình; kiểm bằng chuỗi phím mô phỏng; xác nhận với máy quét thật khi có. [INFERRED]', open_in_spec: 'Architecture chỉ nói ''keyboard wedge'', không nêu định dạng mã. (G-51)', impact: 'E12-19 (và các màn HT dùng component này: E02-16, E05-15): cấu hình đổi được, độ lớn không đổi; kiểm máy thật đưa vào UAT.'}
+- {id: A-18, assumption: 'E12-21 làm các khối việc nêu ở screen-list theo role; khối thêm sau là thay đổi cấu hình. [INFERRED]', open_in_spec: screen-list chỉ nêu SCR002 một dòng; chưa có danh sách khối theo role. (G-52), impact: 'E12-21: độ lớn theo số khối; mỗi khối thêm sau là việc nhỏ riêng.'}
+- {id: A-19, assumption: 'Tài xế sửa POD của mình chỉ qua SCR032 trước 終業 (F006 A6); SC-24 không dành cho driver và PERM063 coi là W cho 営業事務 sau ca. [INFERRED]', open_in_spec: 'PERM063 ghi DR = W* trên SC-24, mâu thuẫn với PERM130 và screen-list. (G-54)', impact: 'E06-11, E06-13, E04-23: test quyền loại driver khỏi SC-24; độ lớn không đổi.'}
+- {id: A-20, assumption: 'Master nạp bởi batch được ACTIVE trực tiếp, người duyệt là phiếu ký batch (MIGRATION_SIGNOFF) áp cho mọi dòng, effective_from = ngày go-live trừ khi nguồn có ngày; ROLLED_BACK chỉ là nhãn sau khôi phục snapshot (E13-14); loader build theo mapping_version và fixture, chạy lại khi có file nguồn thật. [INFERRED]', open_in_spec: 'data-dictionary §8.10-8.11 và OP-18 chưa nêu luồng duyệt master migration, ý nghĩa ROLLED_BACK và layout file nguồn. (G-55)', impact: 'E13-01, E13-02, E13-04, E13-11, E13-14: file nguồn thật khác fixture thì E13-01/E13-04 tăng; các loader (E13-04...E13-07) chỉ đóng khi có file thật.'}
+- {id: A-21, assumption: 'Production bắt đầu rỗng nên chỉ staging bị ảnh hưởng: dòng UNKNOWN gán version ''LEGACY''; loading_checks cũ để NULL và NOT NULL chỉ áp cho dòng mới (CHECK theo ngày); tạo phiếu approvals hệ thống kiểu LEGACY cho delivery_reversals cũ. [INFERRED]', open_in_spec: prototype-vs-design GAP-015/GAP-027 không nói gán giá trị cho dòng cũ. (G-57), impact: 'E14-08, E14-15, E14-16, E14-24: thêm bước làm sạch dữ liệu staging; nếu khách muốn giữ dữ liệu prototype lên production thì mỗi issue tăng.'}
+- {id: A-22, assumption: Gom 11 role thành 5 nhóm tài liệu đào tạo (kho; điều phối/tài xế; QA/duyệt; CS/master; quản trị/kiểm toán); điều chỉnh nếu khách có bảng nhóm khác., open_in_spec: LAB-1 7 nhóm không khớp 11 role của LAB-4. (G-60), impact: 'E15-15, E15-16, E15-17: số bộ tài liệu JA và buổi đào tạo theo 5 nhóm; thêm nhóm thì mỗi bộ tăng.'}
+decisions:
+- {id: D-01, problem: Phạm vi go-live R1.0 của backlog, options_in_lab4: 'Phương án A: toàn bộ 88 yêu cầu; Phương án B: chỉ 56 feature P0, 15 feature P1 dời R1.1 (LAB-4 PREMISE §1).', chosen: 'Giữ Phương án B: 56 feature P0 thành epic/issue; 15 feature P1 và Option OP-1..OP-4 chỉ nằm ở danh sách ''phần spec chưa thành issue'' (unmapped).', why: 'LAB-4 đã chốt B (PREMISE §1) vì lịch build/UAT sít (RFP §8); backlog không đổi hướng, chỉ phân rã tiếp.'}
+- {id: D-02, problem: Kiểu số lượng qty xuyên chuỗi nhập → phân bổ → giao, options_in_lab4: 'int (F004, data-dictionary OP-01 ''giữ int''); numeric(12,3) (F002, F003 và GAP-023).', chosen: '[INFERRED] Tạm giữ số nguyên dương ở F004/F005 vì tiêu chí E04/E05 viết theo int; chuyển numeric(12,3) bằng E14-13 nếu Khách hàng A trả lời có SKU tính theo số lẻ (E16-01). Đổi int sang numeric không mất dữ liệu.', why: Hai nguồn LAB-4 lệch nhau (G-18) và thiếu thông tin nghiệp vụ; chọn hướng đảo ngược được rẻ nhất trong lúc chờ câu trả lời.}
+- {id: D-03, problem: 'Cơ chế gọi handler khi approvals chuyển APPROVED (DELIVERY_REVERSAL, v.v.)', options_in_lab4: 'Bảng handler trong decide_approval F001 A18; hàm đăng ký theo target_type hoặc hàng đợi ([INFERRED] ở F004 A16).', chosen: 'Dispatch theo bảng handler target_type → tên hàm, chạy trong cùng giao dịch decide_approval, hàm nhận p_approval_id.', why: Cùng kiểu với các handler đã có ở A18 và giữ maker-checker trong một giao dịch (G-03).}
+- {id: D-04, problem: Làm mới driver_daily_totals và nguồn số liệu của cổng publish, options_in_lab4: Materialized view (data-dictionary OP-17) hoặc bảng ghi bằng trigger (F007 §5.3-4)., chosen: 'driver_daily_totals là MV (theo OP-17) chỉ phục vụ tóm tắt và 960h; check_driver_hours_hard tính lại từ driver_work_logs/route_stops dưới khóa DRIVER, không đọc MV.', why: ADR-0008 yêu cầu cổng dùng cùng timeline với TS; số liệu cũ có thể bỏ sót vi phạm giờ lái (G-27).}
+- {id: D-05, problem: Nơi lưu xác nhận ACK_LATE của POD đồng bộ trễ, options_in_lab4: 'Ghi qua approvals ([INFERRED] F006 A8); cột late_sync_ack_by/at trên pods (A7 giả định).', chosen: 'Bản ghi pod_sync_conflicts type LATE_SYNC tạo lúc đồng bộ, đóng bằng ACK_LATE; A7 chỉ đọc bảng này.', why: pods append-only (ADR-0009) nên không UPDATE được; approvals là bảng maker-checker (G-23).}
+- {id: D-06, problem: Bản ghi job của import logger CSV, options_in_lab4: integration_jobs + SCR046 (ADR-0010 §2.1); logger_imports (F008 A1)., chosen: logger_imports là bản ghi job thực; SCR046 đọc qua view hợp nhất với integration_jobs., why: F008 A1 đã định nghĩa bảng và lỗi từng dòng; tránh ghi hai nơi (G-42).}
+- {id: D-07, problem: Nguồn đọc của commit_logger_import (200.000 dòng), options_in_lab4: RPC đọc file S3 và parse lại (F008 A8); RPC thuần DB (ADR-0003)., chosen: 'Service parse ở A7 ghi bảng staging theo batch_id; RPC chỉ đọc staging, ghi readings + alarm + quarantine atomic.', why: PL/pgSQL không đọc S3 và ADR-0003 giữ RPC thuần DB (G-33).}
+- {id: D-08, problem: Giao dịch riêng của raise_deviation ZONE_MISMATCH, options_in_lab4: '''Giao dịch độc lập'' trước khi F002 trả 422 (INT-020); PostgreSQL không có autonomous transaction.', chosen: 'F002 rollback phiếu, tầng service gọi raise_deviation bằng kết nối/giao dịch riêng rồi trả 422.', why: 'Giữ yêu cầu 逸脱 phải còn sau rollback, chỉ đổi cơ chế (G-14).'}
+- {id: D-09, problem: Mô hình bảng recall_case_lots, options_in_lab4: Dòng lô × nơi WAREHOUSE/CUSTOMER (F009 technical-spec); lô × khách (data-dictionary)., chosen: 'Dòng lô × nơi theo technical-spec F009; sửa data-dictionary, E14-21 cài theo.', why: F009 là chủ bảng và ALG-003 đối soát theo nơi (G-37).}
+- {id: D-10, problem: Thứ tự FK giữa các dải V của migration, options_in_lab4: Theo đúng thứ tự dải V010... của ADR-0011 (không khả thi vì FK vòng); expand-contract với NOT VALID/VALIDATE (E14-25)., chosen: 'FK đi ngược dải thêm NOT VALID ở file dải sau, VALIDATE ở V200+; lint dải V cho phép ngoại lệ có chú thích.', why: Thứ tự FK nghiêm ngặt là không thể (G-56); cơ chế NOT VALID đã nằm trong ADR-0011.}
+- {id: D-11, problem: Phạm vi chuỗi hash của audit_log, options_in_lab4: 'Chuỗi nối tiếp toàn cục (prev_hash/row_hash [INFERRED]); partition theo tháng.', chosen: '[INFERRED] row_hash từng dòng; chuỗi chỉ theo (partition tháng, category); nếu đo thấy ghi tuần tự vượt p95 ≤3 giây thì bỏ chuỗi, thay bằng job ký đối soát hằng ngày. Quyết định cuối ở E12-10.', why: Chuỗi toàn cục tranh chấp khóa và xung đột với partition (G-47).}
+- {id: D-12, problem: 'Sửa ngày sản xuất, hạn, loại hạn của lô đã nhập', options_in_lab4: 'Version bằng lot_date_corrections (D026); từ chối và nhập lại (data-dictionary OP-19, QN-F002-01).', chosen: 'Giữ thiết kế version: ngày gốc bất biến, bản sửa là dòng version mới qua yêu cầu + duyệt (E02-14); view v_lot_effective_dates cho ngày hiệu lực.', why: 'Thiết kế LAB-4 hiện hành, phù hợp ADR-0009 (không UPDATE tại chỗ); đã xử lý góp ý R-01 của review LAB-4.'}
+- {id: D-13, problem: Bật gia hạn 労使協定 (agreement_extension) cho luật giờ lái ở R1.0, options_in_lab4: 'Cho bật với trần 310h/tháng, 3.400h/năm (F001 ALG-002); khóa cứng tắt ở R1.0 (lỗi AGREEMENT_EXTENSION_NOT_ALLOWED; F007 D006, Q14).', chosen: Khóa cứng tắt ở R1.0 (E01-04); phần kiểm trần chỉ để sẵn cho bản sau., why: Tránh mở đường vượt luật bằng cấu hình (review R-07); Q14 chưa có trả lời (G-32).}

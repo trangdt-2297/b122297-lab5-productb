@@ -1,0 +1,625 @@
+epic:
+  id: E13
+  title: F013 Migration dữ liệu (lineage từng dòng, profiling, mapping, đối soát, rehearsal)
+  spec_refs:
+  - F013
+  - FT13-01
+  - FT13-02
+  - FT13-03
+  - ADR-0011
+  - ADR-0010
+  - DR-MIG-01
+  - S4-01
+  release: R1.0
+  summary: Công cụ nạp dữ liệu cũ vào DB production trống với lineage từng dòng (migration_batches/migration_rows),
+    profiling và mapping dữ liệu bẩn, đối soát nguồn = chấp nhận + loại + trùng, ký duyệt và bộ chạy rehearsal.
+    Chưa detail design nên chia từ data-dictionary §8.10–8.11 và ADR-0011; layout file nguồn còn [Q].
+    FT13-04 (ảnh POD cũ) là R1.1.
+issues:
+- key: E13-01
+  parent: null
+  title: '[F013] Profiling file nguồn và đặc tả mapping có version'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-02
+  - S4-01
+  - DR-MIG-01
+  - OP-18
+  depends_on:
+  - E13-02
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Biết dữ liệu nguồn bẩn ở đâu và có bộ quy tắc ánh xạ đã duyệt (mapping_version).
+    **Spec:** FT13-02, S4-01, DR-MIG-01
+    **Ghi chú kỹ thuật:** Issue cha, không tự chấm; điểm tổng = các sub-issue.
+    **Phụ thuộc:** E13-02
+    **Gộp thêm (E13-01):** Chạy trên từng file nguồn (11+ file master, các file lô/lịch sử/nhiệt) và xuất báo cáo chất lượng.  Đầu vào là file thật của khách (chưa có): viết trên dữ liệu giả lập cùng cấu trúc rồi chạy lại khi có file. Giá trị ngày giữ nguyên chuỗi (S4-01).
+    **Gộp thêm (E13-01):** Chốt cùng chủ nghiệp vụ cách ánh xạ từng cột nguồn sang bảng đích, mã lý do từ chối và xử lý ca mơ hồ.  Phụ thuộc buổi workshop với Khách hàng A và file nguồn mẫu; layout 11+ file chưa có (OP-18).
+  acceptance:
+  - Các sub-issue E13-01, E13-01 hoàn tất
+  - Có mapping_version đã duyệt bởi chủ nghiệp vụ cho mọi target_entity có trong R1.0
+  - Danh mục lý do từ chối (E13-02) được chốt từ kết quả profiling
+  - 'Báo cáo mỗi file gồm: số dòng, kiểu suy luận từng cột, tỷ lệ null, khóa trùng, giá trị ngoài miền'
+  - Phát hiện dạng ngày mơ hồ (ví dụ 03/04) và liệt kê số dòng theo từng dạng, không tự chọn dạng
+  - 'Phát hiện: mã khách đổi, hạn trống, dòng hoàn trả số âm, mã bò không đủ 10 số, thiếu trường truy
+    xuất gạo, đếm theo loại'
+  - Chạy lặp với cùng file cho cùng báo cáo; không ghi vào bảng nghiệp vụ
+  - Báo cáo xuất CSV/Markdown, không chứa dữ liệu cá nhân ngoài mức cần thiết ; Có tài liệu ánh xạ cho
+    mỗi target_entity trong CHECK của migration_batches (SKU, CUSTOMER, SUPPLIER, LOCATION, DEVICE, AGREEMENT,
+    LOT, DELIVERY_HISTORY, TEMPERATURE, POD_INDEX, RICE_TRACE, BEEF_TRACE) ; Mỗi ca mơ hồ (ngày, mã khách
+    đổi, hạn trống, hoàn trả âm) có quy tắc "đưa vào 業務確認" hoặc "từ chối với mã", không có quy tắc "đoán"
+    ; mapping_version được đánh số và duyệt bằng văn bản của chủ nghiệp vụ ; Danh mục lý do từ chối chốt
+    cho E13-02
+  constraint: none
+- key: E13-02
+  parent: null
+  title: '[F013] Danh mục reason_code và batch migration nhận file nguồn'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - OP-18
+  - table:migration_rows
+  - S4-01
+  - PERM120
+  - table:migration_batches
+  - DR-MIG-01
+  - ADR-0010
+  depends_on:
+  - E14-23
+  - E12-14
+  - E12-03
+  - E11-01
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mọi dòng không được chấp nhận có lý do cụ thể.
+    **Spec:** FT13-01, OP-18, table:migration_rows, S4-01
+    **Ghi chú kỹ thuật:** Danh mục reason cho REJECTED còn mở (OP-18, chờ E13-01).
+    **Phụ thuộc:** E14-23, E12-14, E12-03, E11-01
+    **Gộp thêm (E13-02):** it_admin tạo batch theo run_kind, wave, target_entity với file nguồn đã được hash.  file_objects.purpose hiện không có giá trị cho file nguồn migration: xem gaps (đề xuất thêm MIGRATION_SOURCE).
+  acceptance:
+  - Bảng hằng số reason_code (REJECTED và REVIEW) kèm thông điệp JA; REVIEW dùng đúng mã của business_review_items
+    (DATE_AMBIGUOUS, CUSTOMER_CODE_CHANGED, EXPIRY_BLANK, NEGATIVE_REFUND_ROW, BEEF_ID_INVALID, RICE_TRACE_FIELDS_MISSING)
+  - DB CHECK từ chối reason_code = UNKNOWN hoặc rỗng khi result là REJECTED/REVIEW
+  - Test đảm bảo mỗi mã có nhãn JA và mô tả hướng xử lý
+  - Tạo batch với run_kind DRY_RUN/REHEARSAL_1/REHEARSAL_2/FINAL, wave, target_entity, mapping_version;
+    batch_no sinh MIG-…
+  - 'Nhận file nguồn: lưu file_objects, SHA-256 tính phía server, source_file_object_id bắt buộc'
+  - 'Cùng file nguồn đã nạp trong cùng run_kind: bị chặn (idempotency), kèm trỏ tới batch cũ'
+  - Chỉ it_admin chạy batch; role khác 403; mọi thao tác ghi audit_log
+  - Staging giữ dòng gốc nguyên văn, không biến đổi
+  constraint: none
+- key: E13-03
+  parent: null
+  title: '[F013] Bộ biến đổi và ghi lineage migration_rows (nguyên văn, transform, result)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - DR-MIG-01
+  - table:migration_rows
+  - S4-01
+  depends_on:
+  - E13-02
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Mỗi dòng nguồn có một dòng lineage với kết quả ACCEPTED/REJECTED/DUPLICATE/REVIEW.
+    **Spec:** FT13-01, DR-MIG-01, table:migration_rows, S4-01
+    **Phụ thuộc:** E13-02
+  acceptance:
+  - raw_row lưu nguyên văn, ngày giữ chuỗi gốc; transform ghi mã quy tắc (mapping_version + rule id)
+  - UK (batch_id, source_row_no); số dòng migration_rows bằng số dòng nguồn
+  - ACCEPTED có target_table/target_id; DUPLICATE có duplicate_of_row_id; REJECTED/REVIEW có reason_code
+  - Chỉ cột result được đổi một lần REVIEW → ACCEPTED/REJECTED qua DB function; các cột khác bất biến
+    (trigger)
+  - Dòng nguồn trùng khóa trong cùng file được đánh DUPLICATE, không bị bỏ qua im lặng
+  constraint: none
+- key: E13-04
+  parent: null
+  title: '[F013] Loader master, khách hàng và hợp đồng khách–SKU'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  - constraint:expiry-rules
+  spec_refs:
+  - FT13-01
+  - FIG-019
+  - FT01-01
+  - FT01-03
+  - FT01-05
+  - table:skus
+  - table:suppliers
+  - table:locations
+  - table:devices
+  - FT13-03
+  - R-06
+  - BR-DELWIN-01
+  - table:customer_sku_agreements
+  - table:customers
+  - OP-15
+  depends_on:
+  - E13-03
+  - E14-09
+  - E14-10
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Nạp master nền (wave 1) qua lineage.
+    **Spec:** FT13-01, FIG-019, FT01-01, FT01-03, FT01-05, table:skus, table:suppliers, table:locations, table:devices
+    **Ghi chú kỹ thuật:** Master nạp có phải qua approvals hay không là điểm hở: xem gaps.
+    **Phụ thuộc:** E13-03, E14-09, E14-10
+    **Gộp thêm (E13-04):** Hợp đồng nạp đúng; điều kiện cửa sổ giao không bao giờ bị tự gán 1/3.  customers.legacy_codes còn chờ F013 (OP-15).
+  acceptance:
+  - Mỗi loader tạo bản ghi master với migration_row_id và trạng thái đúng vòng đời; lineage truy ngược
+    được từ target_id
+  - SKU nạp với expiry_type, temp_band, lane truy xuất; giá trị thiếu hoặc không ánh xạ được vào REJECTED/REVIEW
+    kèm mã
+  - Chạy lại cùng batch không tạo master trùng
+  - Vị trí/zone dùng seed theo G8 nếu FT01-04 (R1.1) chưa có màn
+  - 'Hợp đồng nguồn thiếu rule giao: window_rule giữ NULL và có mục BUSINESS-REVIEW (AGR-008/014 kiểu),
+    không mặc định ONE_THIRD'
+  - 'Mã khách đổi: tạo REVIEW CUSTOMER_CODE_CHANGED hoặc ghi legacy_codes theo quy tắc đã duyệt, không
+    đoán'
+  - Mỗi hợp đồng nạp thành header + version 1 ACTIVE theo lineage
+  - 'Đối soát: số hợp đồng nguồn = chấp nhận + loại + trùng'
+  constraint: expiry-rules
+- key: E13-05
+  parent: null
+  title: '[F013] Loader lô tồn và truy xuất gạo/bò'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - constraint:expiry-rules
+  - no-detail-design
+  - constraint:traceability-legal
+  spec_refs:
+  - FT13-01
+  - FT13-03
+  - R-06
+  - table:lots
+  - OP-15
+  - FR-INV-03
+  - BR-TRACE-02
+  - G7
+  - G9
+  depends_on:
+  - E13-04
+  - E14-11
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Lô cũ vào hệ thống với đúng loại hạn và nguồn\
+    \ gốc, ca mơ hồ chờ 業務確認.\n**Spec:** FT13-01, FT13-03, R-06, table:lots, OP-15, FR-INV-03\n**Phụ thuộc:**\
+    \ E13-04, E14-11\n**Gộp thêm (E13-05):** Dữ liệu truy xuất luật định (gạo, bò) nạp đúng quy tắc. \
+    \ \n"
+  acceptance:
+  - Lô nạp có migration_batch_id và migration_row_id; supplier_lot_no được NULL chỉ khi có migration_row_id
+  - 'Hạn trống: EXPIRY_BLANK vào REVIEW, không điền hạn; ngày mơ hồ: DATE_AMBIGUOUS vào REVIEW'
+  - Loại hạn 消費期限/賞味期限 giữ đúng theo nguồn/SKU, không hoán đổi
+  - Tồn theo lô nạp = lot_events baseline có lineage; không tạo tồn âm
+  - Lô REVIEW không vào tồn khả dụng cho đến khi dòng được xử lý
+  - Mã cá thể bò đúng 10 chữ số mới ACCEPTED; 9 chữ số hoặc sai độ dài vào REVIEW BEEF_ID_INVALID, không
+    bao giờ đệm 0
+  - Lô gạo thiếu trường bắt buộc vào REVIEW RICE_TRACE_FIELDS_MISSING, lô ở trạng thái quarantine cho
+    đến khi xử lý
+  - 'Lane RICE/BEEF/INTERNAL đặt theo SKU; không bắt truy xuất luật cho SKU khác ; Test với bộ mã bò:
+    10 số, 9 số, 11 số, có chữ, khoảng trắng'
+  constraint: expiry-rules
+  why_separate: Hạn dùng của lô quyết định hard stop 消費期限 và phân bổ; nạp sai hạn gây cấp phát hàng hết
+    hạn.
+- key: E13-06
+  parent: null
+  title: '[F013] Loader lịch sử giao (delivery_history), hoàn trả số âm thành bản đảo'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - constraint:expiry-rules
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - FT13-03
+  - DR-HIST-01
+  - BR-DATE-01
+  - ADR-0009
+  - table:delivery_history
+  depends_on:
+  - E13-04
+  - E13-05
+  - E14-15
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Lịch sử giao cũ làm cơ sở cho 日付逆転禁止 và không bị sửa số.
+    **Spec:** FT13-01, FT13-03, DR-HIST-01, BR-DATE-01, ADR-0009, table:delivery_history
+    **Phụ thuộc:** E13-04, E13-05, E14-15
+  acceptance:
+  - Dòng nạp có migration_row_id; delivered_at và cặp khách–SKU giữ đúng nguồn
+  - Dòng hoàn trả âm (NEGATIVE_REFUND_ROW) vào REVIEW hoặc nạp thành delivery_reversals có lineage, không
+    đổi số âm thành dương
+  - Phân bổ thử sau nạp so với dòng giao gần nhất cùng khách–SKU cho kết quả như mong đợi trên bộ mẫu
+  - Chạy 300.000 dòng không làm tăng thời gian vượt ngân sách của E13-16
+  constraint: expiry-rules
+  why_separate: 日付逆転禁止 đọc delivery_history; nạp sai lịch sử làm sai quyết định phân bổ về sau.
+- key: E13-07
+  parent: null
+  title: '[F013] Loader readings nhiệt (2,5 triệu dòng) bằng COPY theo lô'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - constraint:temp-zones
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - NFR-PERF-02
+  - table:temperature_readings
+  - ADR-0011
+  depends_on:
+  - E13-03
+  - E14-19
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Nạp readings lịch sử mà không khóa hệ thống quá lâu.
+    **Spec:** FT13-01, NFR-PERF-02, table:temperature_readings, ADR-0011
+    **Ghi chú kỹ thuật:** Giá trị source MIGRATION đã có trong CHECK của data-dictionary §6.2; lineage của readings nằm ở migration_rows.target_table/target_id (readings không có cột migration_row_id).
+    **Phụ thuộc:** E13-03, E14-19
+  acceptance:
+  - Nạp bằng COPY/lô ≤10.000 dòng, partition theo tháng, source = MIGRATION theo data-dictionary §6.2
+  - Không tạo alarm cho readings lịch sử (không kích hoạt SLA 15 phút)
+  - Nạp 2,5 triệu dòng hoàn tất trong ngân sách thời gian đo ở E13-16
+  - 'Đối soát: số readings nguồn = chấp nhận + loại + trùng'
+  constraint: temp-zones
+  why_separate: Readings gắn dải nhiệt và rule version; nạp sai làm lệch hồ sơ HACCP và truy xuất nhiệt.
+- key: E13-08
+  parent: null
+  title: '[F013] Làm rõ đích nạp POD_INDEX ở R1.0 (khi ảnh POD cũ là R1.1)'
+  layer: doc
+  role: BRSE
+  labels:
+  - layer:doc
+  - role:brse
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - S4-01
+  - FT13-04
+  - table:pods
+  depends_on: []
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Chốt "POD index" là gì và nạp vào đâu khi chưa có ảnh.
+    **Spec:** FT13-01, S4-01, FT13-04, table:pods
+    **Ghi chú kỹ thuật:** target_entity có POD_INDEX nhưng pods yêu cầu route/tài xế/chứng cứ theo F006: xem gaps.
+    **Phụ thuộc:** không có
+  acceptance:
+  - 'Có quyết định ghi vào PREMISE: bảng đích, cột bắt buộc, cách đánh dấu thiếu ảnh (unmapped photos)'
+  - 'Nếu nạp vào pods: cách thỏa NOT NULL (route, tài xế) cho dữ liệu cũ được mô tả'
+  - E13 bổ sung loader hoặc đóng mục POD_INDEX theo quyết định
+  constraint: none
+- key: E13-09
+  parent: null
+  title: '[F013] Đối soát theo batch và đối soát nghiệp vụ'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  - constraint:traceability-legal
+  spec_refs:
+  - FT13-03
+  - S4-01
+  - ACC-MIG-01
+  - table:migration_batches
+  - US022
+  - S4-02
+  - DR-MIG-01
+  depends_on:
+  - E13-03
+  - E13-05
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Không batch nào sang RECONCILED nếu số liệu\
+    \ không khớp tuyệt đối.\n**Spec:** FT13-03, S4-01, ACC-MIG-01, table:migration_batches, US022\n**Phụ\
+    \ thuộc:** E13-03, E13-05\n**Gộp thêm (E13-09):** Có số đo các tiêu chí No-Go của cutover ngay trong\
+    \ công cụ.  \n"
+  acceptance:
+  - DB function tính source/accepted/rejected/duplicate_count; CHECK source = accepted + rejected + duplicate
+    khi RECONCILED/SIGNED_OFF
+  - review_open_count > 0 thì không RECONCILED
+  - Máy trạng thái LOADING → LOADED → RECONCILED → SIGNED_OFF hoặc REJECTED/ROLLED_BACK, chuyển sai bị
+    từ chối
+  - Test trên fixture có đủ 4 loại kết quả, kể cả ca cố ý lệch 1 dòng
+  - Báo cáo lệch tồn theo SKU–lô giữa nguồn và hệ thống; vượt 0,1% đánh dấu NO-GO
+  - Báo cáo lô/xuất thiếu liên kết truy xuất (gạo, bò) và POD không đủ chứng cứ trong tập migrate
+  - Kết quả lưu theo batch và là đầu vào của checklist go/no-go (E15)
+  - Chạy lặp cho cùng dữ liệu cho cùng kết quả
+  constraint: traceability-legal
+- key: E13-10
+  parent: null
+  title: '[F013] Tích hợp BUSINESS-REVIEW: dòng REVIEW tạo mục và đóng một lần (PERM121)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-03
+  - PERM121
+  - SCR023
+  - table:business_review_items
+  - US022
+  depends_on:
+  - E13-03
+  - E14-15
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Dòng migration bị giữ xuất hiện trên SCR023 và khi xử lý thì kết quả trở lại lineage.
+    **Spec:** FT13-03, PERM121, SCR023, table:business_review_items, US022
+    **Phụ thuộc:** E13-03, E14-15
+  acceptance:
+  - Dòng REVIEW tạo business_review_items subject_type MIGRATION_ROW, subject_id = migration_rows.id,
+    và lưu business_review_item_id
+  - Xử lý bởi qa hoặc sales_ops (PERM121) đúng nhóm lý do; kết quả ACCEPTED/REJECTED ghi một lần vào migration_rows.result
+    và resolved_at
+  - Chấp nhận thì loader nạp bản ghi đích với lineage; từ chối thì ghi lý do
+  - Không có tùy chọn "mặc định 1/3" hay "đệm 0" ở luồng này
+  constraint: none
+- key: E13-11
+  parent: null
+  title: '[F013] Ký đối soát migration bởi approver (PERM122, ACC-MIG-01)'
+  layer: api
+  role: BE
+  labels:
+  - layer:api
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-03
+  - PERM122
+  - PERM132
+  - table:approvals
+  - ACC-MIG-01
+  depends_on:
+  - E13-09
+  - E12-06
+  - E14-04
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Chủ nghiệp vụ ký batch đã đối soát khớp.
+    **Spec:** FT13-03, PERM122, PERM132, table:approvals, ACC-MIG-01
+    **Ghi chú kỹ thuật:** Loại MIGRATION_SIGNOFF chưa có trong CHECK approvals.target_type (OP-04): xem gaps.
+    **Phụ thuộc:** E13-09, E12-06, E14-04
+  acceptance:
+  - Chỉ approver (≠ người chạy batch) ký; yêu cầu MFA
+  - Ký chỉ được khi batch RECONCILED, review_open_count = 0 và số liệu khớp
+  - signoff_approval_id được lưu; batch SIGNED_OFF bất biến (trừ trạng thái ROLLED_BACK)
+  - Có approvals target_type MIGRATION_SIGNOFF và audit_log APPROVAL
+  constraint: none
+- key: E13-12
+  parent: null
+  title: '[F013] SCR047: danh sách batch, tạo batch, chi tiết và lineage'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR047
+  - FT13-01
+  - FT13-03
+  - PERM120
+  - PERM122
+  - DR-MIG-01
+  depends_on:
+  - E13-02
+  - E12-20
+  - E13-03
+  body: "[chưa detail design — ước lượng thô]\n**Mục tiêu:** Giao diện chạy, xem và ký batch.\n**Spec:**\
+    \ SCR047, FT13-01, FT13-03, PERM120, PERM122\n**Ghi chú kỹ thuật:** Issue cha, không tự chấm; không\
+    \ có screen spec nên bố cục là giả định.\n**Phụ thuộc:** E13-02, E12-20, E13-03\n**Gộp thêm (E13-12):**\
+    \ it_admin tạo và theo dõi batch.  \n**Gộp thêm (E13-12):** Người đối soát thấy từng dòng nguồn →\
+    \ kết quả → bản ghi đích.  \n"
+  acceptance:
+  - Các sub-issue E13-12..E13-13 hoàn tất
+  - UI tiếng Nhật, đạt axe không lỗi nghiêm trọng
+  - Luồng tạo batch → đối soát → ký chạy được end-to-end trên staging
+  - Danh sách batch lọc theo run_kind, wave, status với số liệu nguồn/chấp nhận/loại/trùng/chờ review
+  - Form tạo batch với chọn target_entity, wave, run_kind, mapping_version và tải file nguồn; hiển thị
+    SHA-256 sau khi nhận
+  - Chỉ it_admin thấy nút chạy; qa/sales_ops/approver thấy theo quyền của mình
+  - Trạng thái batch cập nhật khi job chạy nền (polling hoặc làm mới)
+  - Bảng migration_rows lọc theo result, reason_code, phân trang phía server ; Mỗi dòng hiện raw_row,
+    transform, reason; dòng ACCEPTED có liên kết sang bản ghi đích (target_table/target_id) ; Tải CSV
+    các dòng REJECTED/REVIEW kèm lý do ; Truy ngược từ một lô nghiệp vụ ra dòng nguồn trong ≤3 thao tác
+  constraint: none
+- key: E13-13
+  parent: E13-12
+  title: '[F013] SCR047: đối soát, nút 業務確認へ và ký duyệt'
+  layer: ui
+  role: FE
+  labels:
+  - layer:ui
+  - role:fe
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - SCR047
+  - SCR023
+  - PERM121
+  - PERM122
+  - US022
+  depends_on:
+  - E13-09
+  - E13-10
+  - E13-11
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Người dùng đi hết luồng từ đối soát đến ký.
+    **Spec:** SCR047, SCR023, PERM121, PERM122, US022
+    **Phụ thuộc:** E13-09, E13-10, E13-11
+  acceptance:
+  - Hiển thị phương trình nguồn = chấp nhận + loại + trùng và số dòng chờ review; lệch thì chặn ký
+  - Nút 「業務確認へ」 mở SCR023 lọc theo batch
+  - approver thấy nút ký chỉ khi RECONCILED; yêu cầu MFA hiển thị rõ khi thiếu
+  - Kết quả ký hiển thị người, thời điểm JST
+  constraint: none
+- key: E13-14
+  parent: null
+  title: '[F013] Bộ chạy rehearsal và đánh dấu ROLLED_BACK sau restore'
+  layer: mixed
+  role: BE
+  labels:
+  - layer:mixed
+  - role:be
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - ADR-0011
+  - S4-02
+  - ACC-MIG-01
+  - ACC-GO-01
+  - table:migration_batches
+  depends_on:
+  - E13-02
+  - E13-09
+  - E14-30
+  - E14-01
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Có kịch bản lặp lại được cho DRY_RUN, REHEARSAL_1, REHEARSAL_2 và FINAL, đo thời gian từng bước.
+    **Spec:** FT13-01, ADR-0011, S4-02, ACC-MIG-01, ACC-GO-01
+    **Ghi chú kỹ thuật:** Việc thực thi rehearsal và đánh giá nằm ở E15-18/E15-18; issue này chỉ làm bộ chạy.
+    **Phụ thuộc:** E13-02, E13-09, E14-30, E14-01
+    **Gộp thêm (E13-14):** Sau khi rollback theo snapshot, trạng thái batch phản ánh đúng.  Ngữ nghĩa ROLLED_BACK khi dữ liệu đích append-only không thể xóa dòng: xem gaps.
+  acceptance:
+  - 'Một lệnh chạy chuỗi: migration trên DB trống → nạp wave 1 → wave 2 → đối soát → báo cáo, mỗi bước
+    ghi thời gian vào báo cáo'
+  - Sau chạy có thể khôi phục snapshot RP0 và đo thời gian khôi phục
+  - Báo cáo ghi schema tag dùng; REHEARSAL_2 và FINAL cùng tag, khác tag thì cảnh báo (ADR-0011)
+  - Tổng "chuỗi + nạp + đối soát + khôi phục" được in ra để so với 4 giờ
+  - Thủ tục đánh dấu ROLLED_BACK cho các batch nạp sau RP0 khi khôi phục xong, ghi lý do và người thực
+    hiện
+  - Batch SIGNED_OFF chuyển ROLLED_BACK vẫn giữ nguyên lineage và có audit_log
+  - Không có đường xóa lineage
+  constraint: none
+- key: E13-15
+  parent: null
+  title: '[F013] Bộ fixture dữ liệu bẩn đủ 6 loại REVIEW + trùng + loại, kèm test đối soát'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-02
+  - FT13-03
+  - ACC-MIG-01
+  - R-06
+  depends_on:
+  - E13-03
+  - E13-05
+  - E13-06
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Có dữ liệu giả lập đại diện mọi ca dữ liệu bẩn để kiểm công cụ.
+    **Spec:** FT13-02, FT13-03, ACC-MIG-01, R-06
+    **Phụ thuộc:** E13-03, E13-05, E13-06
+  acceptance:
+  - 'Fixture chứa các ca: DATE_AMBIGUOUS, CUSTOMER_CODE_CHANGED, EXPIRY_BLANK, NEGATIVE_REFUND_ROW, BEEF_ID_INVALID
+    (9 số), RICE_TRACE_FIELDS_MISSING, trùng khóa, dòng loại'
+  - 'Chạy công cụ trên fixture: mọi dòng có result và reason_code đúng; phương trình đối soát khớp'
+  - Mã bò 9 số không bao giờ thành 10 số; hợp đồng thiếu rule không có ONE_THIRD
+  - Fixture không chứa dữ liệu thật hay tên khách thật
+  constraint: none
+- key: E13-16
+  parent: null
+  title: '[F013] Đo hiệu năng nạp 300.000 dòng giao + 2,5 triệu readings và tác động lên p95'
+  layer: test
+  role: QA
+  labels:
+  - layer:test
+  - role:qa
+  - epic:E13
+  - release:R1.0
+  - no-detail-design
+  spec_refs:
+  - FT13-01
+  - NFR-PERF-02
+  - NFR-PERF-01
+  - ADR-0011
+  depends_on:
+  - E13-06
+  - E13-07
+  - E15-09
+  body: |
+    [chưa detail design — ước lượng thô]
+    **Mục tiêu:** Biết thời gian nạp thật và bảo đảm nằm trong ngân sách 4 giờ của cutover.
+    **Spec:** FT13-01, NFR-PERF-02, NFR-PERF-01, ADR-0011
+    **Phụ thuộc:** E13-06, E13-07, E15-09
+  acceptance:
+  - Nạp dataset 300.000 dòng giao + 2,5 triệu readings trên hạ tầng staging; ghi thời gian từng loader
+    và thông lượng
+  - 'Cùng lúc 80 user ảo đọc/ghi ở mức nền: p95 đọc ≤2s, ghi ≤3s (nạp chạy ở worker)'
+  - Thời gian nạp không làm tổng cutover vượt 4 giờ; nếu vượt, đề xuất tách dữ liệu lớn sang nạp sau go-live
+    (ADR-0011 rủi ro)
+  - Báo cáo lưu làm đầu vào E15-18
+  constraint: none
+unmapped:
+- spec: FT13-04 Migration ảnh POD cũ (ảnh → trạng thái unmapped)
+  reason: R1.1 (PREMISE §1). R1.0 chỉ nạp POD index; ảnh cũ ghi unmapped khi chưa đủ hash và liên kết
+- spec: SCR047 chi tiết bố cục
+  reason: Không có screen spec; E13-12..21 dùng giả định
+- spec: BL (F013)
+  reason: LAB-4 không có BL cho F013; tiêu chí từ DR-MIG-01, S4-01, ACC-MIG-01 và data-dictionary §8.10–8.11
+- spec: Action Index F013
+  reason: F013 không có technical-spec nên không có mã action; tên hàm nạp/đối soát là [INFERRED] trong
+    architecture
+- spec: PERM120–PERM122
+  reason: 'Đã phủ: PERM120 (E13-02), PERM121 (E13-10), PERM122 (E13-11)'
